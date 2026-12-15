@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/web-seven/overlock/api/v1alpha1"
+	"github.com/web-seven/overlock/internal/namespace"
 )
 
 // operatorStartTimeout is how long WaitReady waits for the operator to report
@@ -91,7 +92,7 @@ func WaitReady(ctx context.Context, c client.Client, name string, timeout time.D
 	}
 	if wait.Interrupted(err) {
 		if last == nil {
-			return fmt.Errorf("environment %s has no status after %s; the operator may not be running, %s", name, timeout, imagePullHint)
+			return fmt.Errorf("environment %s has no status after %s; the operator may not be running, %s", name, timeout, imagePullHint())
 		}
 		return fmt.Errorf("environment %s is not ready after %s: %s: %s", name, timeout, last.Reason, last.Message)
 	}
@@ -140,7 +141,7 @@ func describe(st v1alpha1.ComponentStatus) string {
 // because its image cannot be pulled.
 func operatorPodError(ctx context.Context, c client.Client) error {
 	pods := &corev1.PodList{}
-	if c.List(ctx, pods, client.InNamespace(Namespace), client.MatchingLabels{"app.kubernetes.io/name": DeploymentName}) != nil {
+	if c.List(ctx, pods, client.InNamespace(namespace.Namespace), client.MatchingLabels{"app.kubernetes.io/name": DeploymentName}) != nil {
 		// Pod problems are only a hint; keep waiting for the environment.
 		return nil
 	}

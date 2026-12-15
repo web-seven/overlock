@@ -48,7 +48,7 @@ func TestImageStore(t *testing.T) {
 		t.Fatalf("certificate not created: %v", err)
 	}
 	dns, _, _ := unstructured.NestedStringSlice(cert.Object, "spec", "dnsNames")
-	if !reflect.DeepEqual(dns, []string{"registry", "registry.overlock", "registry.overlock.svc", "registry.overlock.svc.cluster.local"}) {
+	if !reflect.DeepEqual(dns, []string{"registry", "registry.overlock-system", "registry.overlock-system.svc", "registry.overlock-system.svc.cluster.local"}) {
 		t.Errorf("certificate dnsNames = %v", dns)
 	}
 

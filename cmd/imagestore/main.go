@@ -26,7 +26,7 @@ func main() {
 	listen := flag.String("listen", ":8443", "Address to serve the registry API on.")
 	tlsCert := flag.String("tls-cert", "/tls/tls.crt", "TLS certificate file.")
 	tlsKey := flag.String("tls-key", "/tls/tls.key", "TLS key file.")
-	localDomain := flag.String("local-domain", "registry.overlock.svc.cluster.local", "Registry name of images without upstream registry.")
+	localDomain := flag.String("local-domain", "registry.overlock-system.svc.cluster.local", "Registry name of images without upstream registry.")
 	flag.Parse()
 
 	zl, err := zap.NewProduction()

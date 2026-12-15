@@ -25,6 +25,7 @@ import (
 
 	"github.com/web-seven/overlock/api/v1alpha1"
 	"github.com/web-seven/overlock/internal/controller"
+	"github.com/web-seven/overlock/internal/namespace"
 )
 
 func main() {
@@ -38,6 +39,12 @@ func main() {
 	opts := ctrlzap.Options{}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
+
+	// The operator installs everything in the namespace it runs in, which
+	// the CLI creates.
+	if ns := os.Getenv("POD_NAMESPACE"); ns != "" {
+		namespace.Namespace = ns
+	}
 
 	zapLogger := ctrlzap.NewRaw(ctrlzap.UseFlagOptions(&opts))
 	ctrl.SetLogger(zapr.NewLogger(zapLogger))

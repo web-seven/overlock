@@ -29,9 +29,11 @@ kubectl apply -f config/samples/overlock_v1alpha1_environment.yaml
 kubectl get environments
 ```
 
-The operator runs in the `overlock-system` namespace. It installs Helm charts
-that create cluster-wide resources, so its service account is bound to
-`cluster-admin`.
+The operator runs in the `overlock-system` namespace, or the one passed to
+`overlock env create --namespace`, which the CLI creates. Crossplane, the admin
+service account and the image store are installed in the same namespace. The
+operator installs Helm charts that create cluster-wide resources, so its
+service account is bound to `cluster-admin`.
 
 For local development, install only the CRD and run the operator against the
 current context:
@@ -93,7 +95,7 @@ separate registry:
 
 - A DaemonSet runs the store on every node (from the operator image), behind
   the `registry` Service in the Crossplane namespace, so it is reached as
-  `registry.overlock.svc.cluster.local`. Clients use the store of their own
+  `registry.overlock-system.svc.cluster.local`. Clients use the store of their own
   node.
 - cert-manager issues its TLS certificate (`overlock-image-store`), and its CA
   is added to Crossplane's trusted CA bundle.
@@ -154,7 +156,7 @@ are treated:
 | `Adopt` | installed and owned | taken over: labeled, upgraded to desired version and values | used as-is (`External`) |
 | `External` | reported `Missing` | used as-is (`External`) | used as-is (`External`) |
 
-The expected release names are `overlock-crossplane` (namespace `overlock`),
+The expected release names are `overlock-crossplane` (namespace `overlock-system`),
 `cert-manager` (namespace `cert-manager`) and `kyverno` (namespace `kyverno`),
 the same as the ones created by the Overlock CLI. To bring an environment
 created by the CLI under operator management, use `Adopt`.

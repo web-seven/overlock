@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/web-seven/overlock/api/v1alpha1"
+	"github.com/web-seven/overlock/internal/namespace"
 )
 
 func newFakeClient(t *testing.T, objs ...client.Object) client.Client {
@@ -100,7 +101,7 @@ func TestWaitReadyTimeout(t *testing.T) {
 
 func TestOperatorPodError(t *testing.T) {
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "overlock-operator-x", Namespace: Namespace, Labels: map[string]string{"app.kubernetes.io/name": DeploymentName}},
+		ObjectMeta: metav1.ObjectMeta{Name: "overlock-operator-x", Namespace: namespace.Namespace, Labels: map[string]string{"app.kubernetes.io/name": DeploymentName}},
 		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
 			Name:  "manager",
 			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "not found"}},
