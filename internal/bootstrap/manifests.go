@@ -20,13 +20,12 @@ import (
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 
 	"github.com/web-seven/overlock/config"
+	"github.com/web-seven/overlock/internal/namespace"
 )
 
 const (
 	// ImageRepository is the repository of the operator image.
 	ImageRepository = "ghcr.io/web-seven/overlock-operator"
-	// Namespace the operator runs in.
-	Namespace = "overlock-system"
 	// DeploymentName is the name of the operator deployment.
 	DeploymentName = "overlock-operator"
 
@@ -51,8 +50,13 @@ type Options struct {
 	NodeSelector map[string]string
 }
 
-// Manifests renders the operator manifests: namespace, CRDs, RBAC and
-// deployment, with the image and node selector of opts.
+// manifestsNamespace is the namespace of the kustomization in config/default,
+// replaced with the Overlock namespace.
+const manifestsNamespace = "namespace: overlock-system"
+
+// Manifests renders the operator manifests in the Overlock namespace:
+// namespace, CRDs, RBAC and deployment, with the image and node selector of
+// opts. The operator installs everything in the namespace it runs in.
 func Manifests(opts Options) ([]*unstructured.Unstructured, error) {
 	memFS := filesys.MakeFsInMemory()
 	err := fs.WalkDir(config.FS, ".", func(p string, d fs.DirEntry, err error) error {
@@ -62,6 +66,9 @@ func Manifests(opts Options) ([]*unstructured.Unstructured, error) {
 		data, err := config.FS.ReadFile(p)
 		if err != nil {
 			return err
+		}
+		if p == "default/kustomization.yaml" {
+			data = []byte(strings.Replace(string(data), manifestsNamespace, "namespace: "+namespace.Namespace, 1))
 		}
 		return memFS.WriteFile(path.Join("/", p), data)
 	})

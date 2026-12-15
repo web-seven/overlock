@@ -43,9 +43,6 @@ func (r *EnvironmentReconciler) reconcileAdminServiceAccount(ctx context.Context
 	err := r.Get(ctx, types.NamespacedName{Namespace: namespace.Namespace, Name: desired}, sa)
 	switch {
 	case apierrors.IsNotFound(err):
-		if err := r.ensureNamespace(ctx, namespace.Namespace); err != nil {
-			return ptr(failed(st, err))
-		}
 		sa = &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: desired, Namespace: namespace.Namespace, Labels: labels}}
 		if err := r.Create(ctx, sa); err != nil {
 			return ptr(failed(st, fmt.Errorf("failed to create service account: %w", err)))
@@ -111,14 +108,6 @@ func (r *EnvironmentReconciler) removeAdminServiceAccounts(ctx context.Context, 
 		if err := r.Delete(ctx, &crbs.Items[i]); client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("failed to delete cluster role binding %s: %w", crbs.Items[i].Name, err)
 		}
-	}
-	return nil
-}
-
-func (r *EnvironmentReconciler) ensureNamespace(ctx context.Context, name string) error {
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
-	if err := r.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("failed to create namespace %s: %w", name, err)
 	}
 	return nil
 }

@@ -117,7 +117,7 @@ type RegistrySpec struct {
 	Prefixes []string `json:"prefixes"`
 
 	// RewritePrefix replaces the matched prefix, e.g.
-	// "registry.overlock.svc.cluster.local/crossplane-contrib/".
+	// "registry.overlock-system.svc.cluster.local/crossplane-contrib/".
 	// +optional
 	RewritePrefix string `json:"rewritePrefix,omitempty"`
 

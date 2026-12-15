@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/web-seven/overlock/internal/namespace"
 )
 
 func TestImage(t *testing.T) {
@@ -46,7 +48,7 @@ func TestManifests(t *testing.T) {
 		kinds[o.GetKind()+"/"+o.GetName()] = o
 	}
 	for _, want := range []string{
-		"Namespace/" + Namespace,
+		"Namespace/" + namespace.Namespace,
 		"CustomResourceDefinition/environments.overlock.app",
 		"ServiceAccount/overlock-operator",
 		"ClusterRole/overlock-operator",
@@ -60,8 +62,8 @@ func TestManifests(t *testing.T) {
 	}
 
 	deploy := kinds["Deployment/"+DeploymentName]
-	if deploy.GetNamespace() != Namespace {
-		t.Errorf("deployment namespace = %q, want %q", deploy.GetNamespace(), Namespace)
+	if deploy.GetNamespace() != namespace.Namespace {
+		t.Errorf("deployment namespace = %q, want %q", deploy.GetNamespace(), namespace.Namespace)
 	}
 	containers, _, _ := unstructured.NestedSlice(deploy.Object, "spec", "template", "spec", "containers")
 	if image := containers[0].(map[string]any)["image"]; image != "example.com/operator:test" {

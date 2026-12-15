@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/web-seven/overlock/api/v1alpha1"
+	"github.com/web-seven/overlock/internal/engine"
 	"github.com/web-seven/overlock/internal/namespace"
 )
 
@@ -144,7 +145,7 @@ func (r *EnvironmentReconciler) reconcileImageStore(ctx context.Context, env *v1
 			Containers: []corev1.Container{{
 				Name:    "imagestore",
 				Image:   r.ImageStoreImage,
-				Command: []string{"/overlock-imagestore", "--containerd-socket=/run/containerd/containerd.sock"},
+				Command: []string{"/overlock-imagestore", "--containerd-socket=/run/containerd/containerd.sock", "--local-domain=" + engine.LocalRegistryDomain()},
 				Ports:   []corev1.ContainerPort{{Name: "https", ContainerPort: imageStorePort}},
 				ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{
 					Path: "/v2/", Port: intstr.FromInt(imageStorePort), Scheme: corev1.URISchemeHTTPS,

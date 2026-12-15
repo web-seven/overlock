@@ -91,7 +91,7 @@ func (r *Registry) environmentRules() ([]v1alpha1.RegistrySpec, error) {
 // prefix to pull the same repositories from domain: the registry host of the
 // prefix is replaced, the repository path kept. For example
 // "xpkg.crossplane.io/crossplane-contrib/" becomes
-// "registry.overlock.svc.cluster.local/crossplane-contrib/".
+// "registry.overlock-system.svc.cluster.local/crossplane-contrib/".
 func rewritePrefix(prefix, domain string) (string, error) {
 	host, path, _ := strings.Cut(prefix, "/")
 	if host == "" || !strings.ContainsAny(host, ".:") {

@@ -10,16 +10,17 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/web-seven/overlock/internal/namespace"
 )
 
 const (
 	// FieldOwner is the server-side apply field manager of the CLI.
 	FieldOwner = "overlock"
 
-	crdName       = "environments.overlock.app"
-	crdTimeout    = time.Minute
-	pollInterval  = 2 * time.Second
-	imagePullHint = "check the operator image with: kubectl -n " + Namespace + " describe pods"
+	crdName      = "environments.overlock.app"
+	crdTimeout   = time.Minute
+	pollInterval = 2 * time.Second
 )
 
 // InstallOperator installs or upgrades the operator with server-side apply and
@@ -55,4 +56,9 @@ func waitCRDEstablished(ctx context.Context, c client.Client) error {
 		return fmt.Errorf("CRD %s is not established: %w", crdName, err)
 	}
 	return nil
+}
+
+// imagePullHint tells how to check why the operator does not start.
+func imagePullHint() string {
+	return "check the operator image with: kubectl -n " + namespace.Namespace + " describe pods"
 }

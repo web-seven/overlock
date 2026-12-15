@@ -24,14 +24,14 @@ Overlock's `serve` command (available for [configurations](configurations.md), [
 
 ## Setting Up a Local Registry
 
-Packages you load are served to Crossplane as `registry.overlock.svc.cluster.local`, in one of two ways:
+Packages you load are served to Crossplane as `registry.overlock-system.svc.cluster.local`, in one of two ways:
 
 - **Image store** (`k3s-docker` environments, default): there is no separate registry. Packages are stored in the nodes' containerd, and the [image store](../environment/operator.md#image-store) serves them to Crossplane. `load` writes packages to the environment's images volume, where K3s imports them. Packages of `xpkg.crossplane.io` and `xpkg.upbound.io`, including dependencies, are cached in containerd on first use.
 - **Docker registry** (other engines, or `imageStore.enabled: false`): an OCI registry deployed into the environment. Create it with `overlock reg create --local`; `load` and `serve` create it automatically when it is missing.
 
 With the image store, `overlock reg create --local` deploys nothing and only manages `--rewrite` rules.
 
-Crossplane v2 has no default registry: every package reference must name its registry. Packages loaded by Overlock without a registry in their name are installed from the local registry, e.g. `my-provider:v0.1.0` becomes `registry.overlock.svc.cluster.local/my-provider:v0.1.0`.
+Crossplane v2 has no default registry: every package reference must name its registry. Packages loaded by Overlock without a registry in their name are installed from the local registry, e.g. `my-provider:v0.1.0` becomes `registry.overlock-system.svc.cluster.local/my-provider:v0.1.0`.
 
 ### Redirecting Packages to the Local Registry
 
@@ -42,7 +42,7 @@ overlock reg create --local --rewrite xpkg.crossplane.io/crossplane-contrib/
 overlock prv load xpkg.crossplane.io/crossplane-contrib/provider-nop:v0.5.0 --path ./provider-nop.xpkg --apply
 ```
 
-Packages and dependencies under `xpkg.crossplane.io/crossplane-contrib/` are now pulled from `registry.overlock.svc.cluster.local/crossplane-contrib/`: a Provider or Configuration that references `xpkg.crossplane.io/crossplane-contrib/provider-nop:v0.5.0` gets your local build, so the same manifests and `crossplane.yaml` dependencies work locally and on remote clusters.
+Packages and dependencies under `xpkg.crossplane.io/crossplane-contrib/` are now pulled from `registry.overlock-system.svc.cluster.local/crossplane-contrib/`: a Provider or Configuration that references `xpkg.crossplane.io/crossplane-contrib/provider-nop:v0.5.0` gets your local build, so the same manifests and `crossplane.yaml` dependencies work locally and on remote clusters.
 
 `load` with a fully qualified name stores the package where its rewrite points (here `crossplane-contrib/provider-nop:v0.5.0` in the local registry) and `--apply` keeps the upstream name in `spec.package`; Crossplane shows the local source in `status.resolvedPackage`. A fully qualified name without a rewrite to the local registry is rejected, with the `--rewrite` to add. Names without a registry (e.g. `my-provider:v0.1.0`) are loaded and installed from the local registry directly, without rules.
 
@@ -91,7 +91,7 @@ overlock prv load my-provider:v0.1.0 --path ./my-provider.xpkg --apply
 overlock prv apply my-provider:v0.1.0
 ```
 
-Names without a registry refer to the local registry, so the Provider is created with `registry.overlock.svc.cluster.local/my-provider:v0.1.0`. In your own manifests, use that full address.
+Names without a registry refer to the local registry, so the Provider is created with `registry.overlock-system.svc.cluster.local/my-provider:v0.1.0`. In your own manifests, use that full address.
 
 ### Runtime Images on Nodes
 
