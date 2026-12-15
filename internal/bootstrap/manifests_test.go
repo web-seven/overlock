@@ -3,8 +3,9 @@ package bootstrap
 import (
 	"testing"
 
-	"github.com/web-seven/overlock/internal/namespace"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/web-seven/overlock/internal/namespace"
 )
 
 func TestImage(t *testing.T) {

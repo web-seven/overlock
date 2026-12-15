@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/web-seven/overlock/internal/namespace"
 	"go.uber.org/zap"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/web-seven/overlock/internal/namespace"
 )
 
 const (
