@@ -84,6 +84,9 @@ func TestRunManifestsAndVersion(t *testing.T) {
 	if !strings.Contains(out.String(), "image: example.com/operator:1") || !strings.Contains(out.String(), "kind: CustomResourceDefinition") {
 		t.Errorf("unexpected manifests:\n%s", out.String())
 	}
+	if !strings.Contains(out.String(), "namespace: OVERLOCK_ENGINE_NAMESPACE") || strings.Contains(out.String(), "overlock-system") {
+		t.Errorf("manifests not rendered with the namespace placeholder:\n%s", out.String())
+	}
 
 	out.Reset()
 	if err := run([]string{"k3s-version"}, &out); err != nil || !strings.HasPrefix(out.String(), "v1.") {

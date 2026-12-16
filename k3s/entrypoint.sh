@@ -20,11 +20,17 @@ OVERLOCK_ENVIRONMENT_FILE="${OVERLOCK_ENVIRONMENT_FILE:-/etc/overlock/environmen
 OVERLOCK_KUBECONFIG_OUTPUT="${OVERLOCK_KUBECONFIG_OUTPUT:-}"
 OVERLOCK_KUBECONFIG_SHARED_OUTPUT="${OVERLOCK_KUBECONFIG_SHARED_OUTPUT:-}"
 OVERLOCK_KUBECONFIG_SHARED_SERVER="${OVERLOCK_KUBECONFIG_SHARED_SERVER:-}"
+OVERLOCK_ENGINE_NAMESPACE="${OVERLOCK_ENGINE_NAMESPACE:-overlock-system}"
 state_dir=/run/overlock
 
 log() {
     echo "overlock: $*" >&2
 }
+
+if [ ${#OVERLOCK_ENGINE_NAMESPACE} -gt 63 ] || ! echo "$OVERLOCK_ENGINE_NAMESPACE" | grep -Eq '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'; then
+    log "invalid OVERLOCK_ENGINE_NAMESPACE '$OVERLOCK_ENGINE_NAMESPACE': must be a DNS label"
+    exit 1
+fi
 
 data_dir="${K3S_DATA_DIR:-/var/lib/rancher/k3s}"
 command=""
@@ -98,7 +104,8 @@ bootstrap() {
 
     # Written on every start, so a new image upgrades the operator and the
     # mounted file or profile stays the source of the Environment.
-    cp /opt/overlock/manifests/operator.yaml "$manifests_dir/overlock-operator.yaml.tmp"
+    sed "s/OVERLOCK_ENGINE_NAMESPACE/$OVERLOCK_ENGINE_NAMESPACE/g" \
+        /opt/overlock/manifests/operator.yaml > "$manifests_dir/overlock-operator.yaml.tmp"
     mv "$manifests_dir/overlock-operator.yaml.tmp" "$manifests_dir/overlock-operator.yaml"
     mv "$manifests_dir/overlock-environment.yaml.tmp" "$manifests_dir/overlock-environment.yaml"
     echo "$name" > "$state_dir/environment"

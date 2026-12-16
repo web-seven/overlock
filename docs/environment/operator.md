@@ -30,7 +30,8 @@ kubectl get environments
 ```
 
 The operator runs in the `overlock-system` namespace, or the one passed to
-`overlock env create --namespace`, which the CLI creates. Crossplane, the admin
+`overlock env create --namespace`, which the CLI creates, or to the K3s image
+with `OVERLOCK_ENGINE_NAMESPACE`. Crossplane, the admin
 service account and the image store are installed in the same namespace. The
 operator installs Helm charts that create cluster-wide resources, so its
 service account is bound to `cluster-admin`.

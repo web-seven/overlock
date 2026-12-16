@@ -46,6 +46,7 @@ Settings are read from the shell environment or an `.env` file next to
 | `OVERLOCK_IMAGE` | `ghcr.io/web-seven/overlock-k3s:<version>` | Full image reference |
 | `OVERLOCK_ENVIRONMENT_NAME` | `overlock` | `Environment` name and kubeconfig context |
 | `OVERLOCK_PROFILE` | `default` | `default` or `minimal`, when no environment file is present |
+| `OVERLOCK_ENGINE_NAMESPACE` | `overlock-system` | Namespace of the operator, Crossplane and the image store |
 | `OVERLOCK_BIND_ADDRESS` | `127.0.0.1` | Host address the ports are published on |
 | `OVERLOCK_API_PORT` | `6443` | Kubernetes API port |
 | `OVERLOCK_HTTP_PORT` | `8080` | Host port for port 80 (LoadBalancer services) |
@@ -53,6 +54,12 @@ Settings are read from the shell environment or an `.env` file next to
 
 Ports are published on `127.0.0.1` by default, so the API is not reachable from
 other machines. Set `OVERLOCK_BIND_ADDRESS=0.0.0.0` to expose them.
+
+`OVERLOCK_ENGINE_NAMESPACE` is the same variable the CLI reads, so exporting it
+once makes `docker compose` and the CLI use the same namespace, like
+`overlock env create --namespace` does for CLI environments. Choose it before
+the first start; it is not meant to be changed for an existing `k3s-data`
+volume.
 
 ### Environment Specification
 

@@ -30,6 +30,7 @@ import (
 
 	"github.com/web-seven/overlock/internal/bootstrap"
 	"github.com/web-seven/overlock/internal/controller"
+	"github.com/web-seven/overlock/internal/namespace"
 	"github.com/web-seven/overlock/pkg/environment"
 )
 
@@ -80,6 +81,10 @@ func run(args []string, out io.Writer) error {
 }
 
 func writeManifests(out io.Writer, image string) error {
+	defaultNamespace := namespace.Namespace
+	namespace.Namespace = namespace.OVERLOCK_ENGINE_NAMESPACE
+	defer func() { namespace.Namespace = defaultNamespace }()
+
 	objs, err := bootstrap.Manifests(bootstrap.Options{Image: image})
 	if err != nil {
 		return err
