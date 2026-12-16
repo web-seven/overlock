@@ -12,7 +12,9 @@
 #   OVERLOCK_ENVIRONMENT_NAME  Environment name (default: overlock)
 #   OVERLOCK_PROFILE           profile when ./environment.yaml is absent:
 #                              default or minimal (default: default)
-#   OVERLOCK_BIND_ADDRESS      host address for the ports (default: 127.0.0.1)
+#   OVERLOCK_ENGINE_NAMESPACE  namespace of the operator, Crossplane and the
+#                              image store (default: overlock-system)
+#   OVERLOCK_BIND_ADDRESS     host address for the ports (default: 127.0.0.1)
 #   OVERLOCK_API_PORT          Kubernetes API port (default: 6443)
 #   OVERLOCK_HTTP_PORT         host port for 80 (default: 8080)
 #   OVERLOCK_HTTPS_PORT        host port for 443 (default: 8443)
@@ -45,6 +47,7 @@ services:
     environment:
       OVERLOCK_ENVIRONMENT_NAME: ${OVERLOCK_ENVIRONMENT_NAME:-overlock}
       OVERLOCK_PROFILE: ${OVERLOCK_PROFILE:-default}
+      OVERLOCK_ENGINE_NAMESPACE: ${OVERLOCK_ENGINE_NAMESPACE:-overlock-system}
       OVERLOCK_ENVIRONMENT_FILE: /overlock/environment.yaml
       OVERLOCK_KUBECONFIG_OUTPUT: /overlock/kubeconfig
       OVERLOCK_KUBECONFIG_CONTEXT: ${OVERLOCK_ENVIRONMENT_NAME:-overlock}

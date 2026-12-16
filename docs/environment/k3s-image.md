@@ -114,9 +114,11 @@ The `Environment` comes from, in order:
 | `OVERLOCK_PROFILE` | `default` | Profile used when no environment file is mounted |
 | `OVERLOCK_ENVIRONMENT_NAME` | `default` | Name of the `Environment` created from a profile |
 | `OVERLOCK_ENVIRONMENT_FILE` | `/etc/overlock/environment.yaml` | Mounted `Environment` resource |
+| `OVERLOCK_ENGINE_NAMESPACE` | `overlock-system` | Namespace the operator is installed in; Crossplane, the admin service account and the image store follow it |
 
-An unknown profile or an environment file that is not an `Environment`
-resource stops the container with an error.
+An unknown profile, an environment file that is not an `Environment`
+resource or an `OVERLOCK_ENGINE_NAMESPACE` that is not a DNS label stops the
+container with an error.
 
 ### Health and Readiness
 
