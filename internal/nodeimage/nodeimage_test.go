@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
+	regv1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 )
 
@@ -67,11 +69,20 @@ func TestOCIArchiveKeepsDigestAndNames(t *testing.T) {
 }
 
 func TestArchiveName(t *testing.T) {
-	a := archiveName([]string{"registry.local/acme/provider:v1", "localhost:30100/acme/provider:v1"})
-	if a != archiveName([]string{"registry.local/acme/provider:v1", "localhost:30100/acme/provider:v1"}) {
-		t.Error("archive name is not stable, reloading would not replace the archive")
+	names := []string{"registry.local/acme/provider:v1", "localhost:30100/acme/provider:v1"}
+	first := regv1.Hash{Algorithm: "sha256", Hex: strings.Repeat("a", 64)}
+	second := regv1.Hash{Algorithm: "sha256", Hex: strings.Repeat("b", 64)}
+	a := archiveName(names, first)
+	if a != archiveName(names, first) {
+		t.Error("archive name is not stable, reloading the same content would import it again")
 	}
-	if a == archiveName([]string{"registry.local/acme/provider:v2"}) {
+	if a == archiveName(names, second) {
+		t.Error("new content of a tag shares the archive name, K3s would not import it if the size is the same")
+	}
+	if !strings.HasPrefix(archiveName(names, second), archivePrefix(names)) {
+		t.Error("archive name does not start with the prefix of its names, earlier archives would not be removed")
+	}
+	if a == archiveName([]string{"registry.local/acme/provider:v2"}, first) {
 		t.Error("different images share an archive name")
 	}
 	if VolumeName("dev") != "overlock-images-dev" {

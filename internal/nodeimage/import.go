@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/docker/docker/api/types"
@@ -87,11 +88,16 @@ func write(ctx context.Context, config *rest.Config, img regv1.Image, names []st
 		return volume, nil
 	}
 
+	digest, err := img.Digest()
+	if err != nil {
+		return "", fmt.Errorf("failed to get image digest: %w", err)
+	}
 	archive, err := ociArchive(img, names)
 	if err != nil {
 		return "", err
 	}
-	file, err := fileArchive(archiveName(names), archive)
+	fileName := archiveName(names, digest)
+	file, err := fileArchive(fileName, archive)
 	if err != nil {
 		return "", err
 	}
@@ -99,14 +105,59 @@ func write(ctx context.Context, config *rest.Config, img regv1.Image, names []st
 		return "", fmt.Errorf("failed to write image archive to volume %s: %w", volume, err)
 	}
 	logger.Debugf("Wrote %s to volume %s", strings.Join(names, ", "), volume)
+
+	// Archives of earlier content of the same names would tag them again
+	// when K3s restarts and imports the whole directory.
+	if err := removeArchives(ctx, dockerClient, container, dir, archivePrefix(names), fileName); err != nil {
+		logger.Warnf("Could not remove earlier archives of %s: %v", strings.Join(names, ", "), err)
+	}
 	return "", nil
 }
 
-// archiveName returns a stable file name for an image, so loading the same
-// name again replaces its archive and K3s imports the new content.
-func archiveName(names []string) string {
+// archivePrefix returns the file name prefix shared by all archives of an
+// image name.
+func archivePrefix(names []string) string {
 	sum := sha256.Sum256([]byte(strings.Join(names, ",")))
-	return "overlock-" + hex.EncodeToString(sum[:])[:16] + ".tar"
+	return "overlock-" + hex.EncodeToString(sum[:])[:16]
+}
+
+// archiveName returns the file name of an image archive. K3s re-imports a
+// changed archive only when both its size and modification time change, and
+// archives of small packages often have the same size; a name per content
+// digest makes K3s import new content as a new file, moving the tag.
+func archiveName(names []string, digest regv1.Hash) string {
+	return archivePrefix(names) + "-" + digest.Hex[:16] + ".tar"
+}
+
+// removeArchives removes the archives in dir of the container starting with
+// prefix, except keep.
+func removeArchives(ctx context.Context, dockerClient *docker.Client, container, dir, prefix, keep string) error {
+	script := `for f in "$1"/"$2"*.tar; do [ -e "$f" ] && [ "$f" != "$1/$3" ] && rm -f "$f"; done; true`
+	exec, err := dockerClient.ContainerExecCreate(ctx, container, types.ExecConfig{
+		Cmd:          []string{"sh", "-c", script, "sh", dir, prefix, keep},
+		AttachStdout: true,
+		AttachStderr: true,
+	})
+	if err != nil {
+		return fmt.Errorf("create exec: %w", err)
+	}
+	attach, err := dockerClient.ContainerExecAttach(ctx, exec.ID, types.ExecStartCheck{})
+	if err != nil {
+		return fmt.Errorf("attach exec: %w", err)
+	}
+	output, err := io.ReadAll(attach.Reader)
+	attach.Close()
+	if err != nil {
+		return fmt.Errorf("read exec output: %w", err)
+	}
+	inspect, err := dockerClient.ContainerExecInspect(ctx, exec.ID)
+	if err != nil {
+		return fmt.Errorf("inspect exec: %w", err)
+	}
+	if inspect.ExitCode != 0 {
+		return fmt.Errorf("exited %d: %s", inspect.ExitCode, strings.TrimSpace(string(output)))
+	}
+	return nil
 }
 
 // environmentName returns the name of the cluster's Environment.
