@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/filters"
 	docker "github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/stdcopy"
 	regv1 "github.com/google/go-containerregistry/pkg/v1"
 	"go.uber.org/zap"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -87,11 +89,16 @@ func write(ctx context.Context, config *rest.Config, img regv1.Image, names []st
 		return volume, nil
 	}
 
+	digest, err := img.Digest()
+	if err != nil {
+		return "", fmt.Errorf("failed to get image digest: %w", err)
+	}
 	archive, err := ociArchive(img, names)
 	if err != nil {
 		return "", err
 	}
-	file, err := fileArchive(archiveName(names), archive)
+	fileName := archiveName(names, digest)
+	file, err := fileArchive(fileName, archive)
 	if err != nil {
 		return "", err
 	}
@@ -99,14 +106,87 @@ func write(ctx context.Context, config *rest.Config, img regv1.Image, names []st
 		return "", fmt.Errorf("failed to write image archive to volume %s: %w", volume, err)
 	}
 	logger.Debugf("Wrote %s to volume %s", strings.Join(names, ", "), volume)
+
+	// Archives of earlier content of the same names would tag them again
+	// when K3s restarts and imports the whole directory.
+	if err := removeArchives(ctx, dockerClient, container, dir, archivePrefix(names), fileName); err != nil {
+		logger.Warnf("Could not remove earlier archives of %s: %v", strings.Join(names, ", "), err)
+	}
 	return "", nil
 }
 
-// archiveName returns a stable file name for an image, so loading the same
-// name again replaces its archive and K3s imports the new content.
-func archiveName(names []string) string {
+// archivePrefix returns the file name prefix shared by all archives of an
+// image name.
+func archivePrefix(names []string) string {
 	sum := sha256.Sum256([]byte(strings.Join(names, ",")))
-	return "overlock-" + hex.EncodeToString(sum[:])[:16] + ".tar"
+	return "overlock-" + hex.EncodeToString(sum[:])[:16]
+}
+
+// archiveName returns the file name of an image archive. K3s re-imports a
+// changed archive only when both its size and modification time change, and
+// archives of small packages often have the same size; a name per content
+// digest makes K3s import new content as a new file, moving the tag.
+func archiveName(names []string, digest regv1.Hash) string {
+	return archivePrefix(names) + "-" + digest.Hex[:16] + ".tar"
+}
+
+// removeArchives removes the archives in dir of the container starting with
+// prefix, except keep.
+func removeArchives(ctx context.Context, dockerClient *docker.Client, container, dir, prefix, keep string) error {
+	list, err := execInContainer(ctx, dockerClient, container, "ls", "-1", dir)
+	if err != nil {
+		return err
+	}
+	stale := staleArchives(strings.Fields(list), prefix, keep)
+	if len(stale) == 0 {
+		return nil
+	}
+	cmd := []string{"rm", "-f"}
+	for _, name := range stale {
+		cmd = append(cmd, path.Join(dir, name))
+	}
+	_, err = execInContainer(ctx, dockerClient, container, cmd...)
+	return err
+}
+
+// staleArchives returns the files starting with prefix, except keep.
+func staleArchives(files []string, prefix, keep string) []string {
+	var stale []string
+	for _, name := range files {
+		if strings.HasPrefix(name, prefix+"-") && name != keep {
+			stale = append(stale, name)
+		}
+	}
+	return stale
+}
+
+// execInContainer runs cmd in the container and returns its standard output.
+func execInContainer(ctx context.Context, dockerClient *docker.Client, container string, cmd ...string) (string, error) {
+	exec, err := dockerClient.ContainerExecCreate(ctx, container, types.ExecConfig{
+		Cmd:          cmd,
+		AttachStdout: true,
+		AttachStderr: true,
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to create exec of %s: %w", cmd[0], err)
+	}
+	attach, err := dockerClient.ContainerExecAttach(ctx, exec.ID, types.ExecStartCheck{})
+	if err != nil {
+		return "", fmt.Errorf("failed to attach exec of %s: %w", cmd[0], err)
+	}
+	defer attach.Close()
+	var stdout, stderr bytes.Buffer
+	if _, err := stdcopy.StdCopy(&stdout, &stderr, attach.Reader); err != nil {
+		return "", fmt.Errorf("failed to read output of %s: %w", cmd[0], err)
+	}
+	inspect, err := dockerClient.ContainerExecInspect(ctx, exec.ID)
+	if err != nil {
+		return "", fmt.Errorf("failed to inspect exec of %s: %w", cmd[0], err)
+	}
+	if inspect.ExitCode != 0 {
+		return "", fmt.Errorf("%s exited %d: %s", cmd[0], inspect.ExitCode, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.String(), nil
 }
 
 // environmentName returns the name of the cluster's Environment.

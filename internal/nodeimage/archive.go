@@ -78,8 +78,8 @@ func ociArchive(img regv1.Image, names []string) ([]byte, error) {
 
 // fileArchive wraps content as a single file named name in a tar stream, the
 // format Docker expects to copy files into a container. The file gets the
-// current time: K3s re-imports an archive only when its size or modification
-// time changes, so reloading an image with the same size must still change it.
+// current time, so K3s, which re-imports a changed archive only when its
+// modification time is later, sees it as new.
 func fileArchive(name string, content []byte) ([]byte, error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
