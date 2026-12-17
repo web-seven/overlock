@@ -90,6 +90,20 @@ func TestArchiveName(t *testing.T) {
 	}
 }
 
+func TestStaleArchives(t *testing.T) {
+	files := []string{
+		"overlock-aaaa-1111.tar",
+		"overlock-aaaa-2222.tar",
+		"overlock-aaaabbbb-3333.tar",
+		"overlock-cccc-4444.tar",
+		"bundled.tar",
+	}
+	got := staleArchives(files, "overlock-aaaa", "overlock-aaaa-2222.tar")
+	if len(got) != 1 || got[0] != "overlock-aaaa-1111.tar" {
+		t.Errorf("staleArchives() = %v, want [overlock-aaaa-1111.tar]", got)
+	}
+}
+
 func TestFileArchiveHasModTime(t *testing.T) {
 	data, err := fileArchive("a.tar", []byte("x"))
 	if err != nil {

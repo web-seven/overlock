@@ -6,12 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
+	"path"
 	"strings"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/filters"
 	docker "github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/stdcopy"
 	regv1 "github.com/google/go-containerregistry/pkg/v1"
 	"go.uber.org/zap"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -132,32 +133,60 @@ func archiveName(names []string, digest regv1.Hash) string {
 // removeArchives removes the archives in dir of the container starting with
 // prefix, except keep.
 func removeArchives(ctx context.Context, dockerClient *docker.Client, container, dir, prefix, keep string) error {
-	script := `for f in "$1"/"$2"*.tar; do [ -e "$f" ] && [ "$f" != "$1/$3" ] && rm -f "$f"; done; true`
+	list, err := execInContainer(ctx, dockerClient, container, "ls", "-1", dir)
+	if err != nil {
+		return err
+	}
+	stale := staleArchives(strings.Fields(list), prefix, keep)
+	if len(stale) == 0 {
+		return nil
+	}
+	cmd := []string{"rm", "-f"}
+	for _, name := range stale {
+		cmd = append(cmd, path.Join(dir, name))
+	}
+	_, err = execInContainer(ctx, dockerClient, container, cmd...)
+	return err
+}
+
+// staleArchives returns the files starting with prefix, except keep.
+func staleArchives(files []string, prefix, keep string) []string {
+	var stale []string
+	for _, name := range files {
+		if strings.HasPrefix(name, prefix+"-") && name != keep {
+			stale = append(stale, name)
+		}
+	}
+	return stale
+}
+
+// execInContainer runs cmd in the container and returns its standard output.
+func execInContainer(ctx context.Context, dockerClient *docker.Client, container string, cmd ...string) (string, error) {
 	exec, err := dockerClient.ContainerExecCreate(ctx, container, types.ExecConfig{
-		Cmd:          []string{"sh", "-c", script, "sh", dir, prefix, keep},
+		Cmd:          cmd,
 		AttachStdout: true,
 		AttachStderr: true,
 	})
 	if err != nil {
-		return fmt.Errorf("create exec: %w", err)
+		return "", fmt.Errorf("failed to create exec of %s: %w", cmd[0], err)
 	}
 	attach, err := dockerClient.ContainerExecAttach(ctx, exec.ID, types.ExecStartCheck{})
 	if err != nil {
-		return fmt.Errorf("attach exec: %w", err)
+		return "", fmt.Errorf("failed to attach exec of %s: %w", cmd[0], err)
 	}
-	output, err := io.ReadAll(attach.Reader)
-	attach.Close()
-	if err != nil {
-		return fmt.Errorf("read exec output: %w", err)
+	defer attach.Close()
+	var stdout, stderr bytes.Buffer
+	if _, err := stdcopy.StdCopy(&stdout, &stderr, attach.Reader); err != nil {
+		return "", fmt.Errorf("failed to read output of %s: %w", cmd[0], err)
 	}
 	inspect, err := dockerClient.ContainerExecInspect(ctx, exec.ID)
 	if err != nil {
-		return fmt.Errorf("inspect exec: %w", err)
+		return "", fmt.Errorf("failed to inspect exec of %s: %w", cmd[0], err)
 	}
 	if inspect.ExitCode != 0 {
-		return fmt.Errorf("exited %d: %s", inspect.ExitCode, strings.TrimSpace(string(output)))
+		return "", fmt.Errorf("%s exited %d: %s", cmd[0], inspect.ExitCode, strings.TrimSpace(stderr.String()))
 	}
-	return nil
+	return stdout.String(), nil
 }
 
 // environmentName returns the name of the cluster's Environment.
