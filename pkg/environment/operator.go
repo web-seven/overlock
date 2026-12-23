@@ -62,6 +62,17 @@ func (e *Environment) Setup(ctx context.Context, overwrite bool, logger *zap.Sug
 		logger.Infof("Environment resource '%s' already exists, keeping its specification", e.name)
 	}
 
+	if e.engine == "k3s-docker" {
+		for _, node := range e.nodes {
+			if node.Host == "" {
+				continue
+			}
+			if err := applyRemoteNode(ctx, c, node, logger); err != nil {
+				return err
+			}
+		}
+	}
+
 	if e.wait <= 0 {
 		logger.Infof("Not waiting for readiness; check it with: kubectl get environment %s", e.name)
 		return nil
@@ -69,6 +80,16 @@ func (e *Environment) Setup(ctx context.Context, overwrite bool, logger *zap.Sug
 	logger.Info("Waiting for the operator to install components")
 	if err := bootstrap.WaitReady(ctx, c, e.name, e.wait, logger); err != nil {
 		return err
+	}
+	if e.engine == "k3s-docker" {
+		for _, node := range e.nodes {
+			if node.Host == "" {
+				continue
+			}
+			if err := waitRemoteNode(ctx, c, node.Name, e.wait, logger); err != nil {
+				return err
+			}
+		}
 	}
 	if spec.AdminServiceAccount != nil && applied {
 		name := spec.AdminServiceAccount.Name

@@ -1,0 +1,251 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.14.0
+  name: remotenodes.overlock.app
+spec:
+  group: overlock.app
+  names:
+    kind: RemoteNode
+    listKind: RemoteNodeList
+    plural: remotenodes
+    shortNames:
+    - rnode
+    singular: remotenode
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.host
+      name: Host
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].reason
+      name: Reason
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          RemoteNode is a remote machine joined to the cluster of the operator as a
+          Kubernetes node with the same name. Environments select it with
+          spec.scheduling, like any other node.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              RemoteNodeSpec describes a remote Linux machine with Docker that the
+              operator joins to its cluster as a K3s agent, over SSH.
+            properties:
+              cpu:
+                description: |-
+                  CPU limits the CPUs of the node: a number of CPUs, e.g. "2" or "0.5", or
+                  a share of the machine, e.g. "50%". Unlimited when empty.
+                pattern: ^([0-9]+(\.[0-9]+)?%?)?$
+                type: string
+              host:
+                description: Host is the address of the machine, for SSH and the tunnel.
+                pattern: ^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$
+                type: string
+              hostKey:
+                description: |-
+                  HostKey is the SSH public key of the machine, e.g. "ssh-ed25519 AAAA...".
+                  When empty, the key seen on the first connection is trusted and stored
+                  in the status.
+                type: string
+              labels:
+                additionalProperties:
+                  type: string
+                description: Labels of the Kubernetes node.
+                type: object
+              port:
+                default: 22
+                description: Port is the SSH port.
+                format: int32
+                maximum: 65535
+                minimum: 1
+                type: integer
+              sshKeySecretRef:
+                default:
+                  key: ssh-privatekey
+                  name: overlock-ssh
+                description: |-
+                  SSHKeySecretRef selects the SSH private key from a Secret in the
+                  namespace of the operator.
+                properties:
+                  key:
+                    default: ssh-privatekey
+                    description: Key in the Secret. Defaults to ssh-privatekey.
+                    type: string
+                  name:
+                    description: Name of the Secret.
+                    type: string
+                required:
+                - name
+                type: object
+              taints:
+                description: Taints of the Kubernetes node.
+                items:
+                  description: |-
+                    The node this Taint is attached to has the "effect" on
+                    any pod that does not tolerate the Taint.
+                  properties:
+                    effect:
+                      description: |-
+                        Required. The effect of the taint on pods
+                        that do not tolerate the taint.
+                        Valid effects are NoSchedule, PreferNoSchedule and NoExecute.
+                      type: string
+                    key:
+                      description: Required. The taint key to be applied to a node.
+                      type: string
+                    timeAdded:
+                      description: |-
+                        TimeAdded represents the time at which the taint was added.
+                        It is only written for NoExecute taints.
+                      format: date-time
+                      type: string
+                    value:
+                      description: The taint value corresponding to the taint key.
+                      type: string
+                  required:
+                  - effect
+                  - key
+                  type: object
+                type: array
+              tunnelPort:
+                default: 51820
+                description: |-
+                  TunnelPort is the UDP port of the machine the WireGuard tunnel uses. It
+                  must be reachable from the cluster and unique per cluster on a machine.
+                format: int32
+                maximum: 65535
+                minimum: 1
+                type: integer
+              user:
+                default: root
+                description: User is the SSH user, who must be allowed to use Docker.
+                minLength: 1
+                type: string
+            required:
+            - host
+            type: object
+          status:
+            description: RemoteNodeStatus is the observed state of a RemoteNode.
+            properties:
+              address:
+                description: Address of the node in the tunnel network.
+                type: string
+              conditions:
+                description: |-
+                  Conditions of the RemoteNode. Ready is true once the Kubernetes node is
+                  ready.
+                items:
+                  description: "Condition contains details for one aspect of the current
+                    state of this API Resource.\n---\nThis struct is intended for
+                    direct use as an array at the field path .status.conditions.  For
+                    example,\n\n\n\ttype FooStatus struct{\n\t    // Represents the
+                    observations of a foo's current state.\n\t    // Known .status.conditions.type
+                    are: \"Available\", \"Progressing\", and \"Degraded\"\n\t    //
+                    +patchMergeKey=type\n\t    // +patchStrategy=merge\n\t    // +listType=map\n\t
+                    \   // +listMapKey=type\n\t    Conditions []metav1.Condition `json:\"conditions,omitempty\"
+                    patchStrategy:\"merge\" patchMergeKey:\"type\" protobuf:\"bytes,1,rep,name=conditions\"`\n\n\n\t
+                    \   // other fields\n\t}"
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: |-
+                        type of condition in CamelCase or in foo.example.com/CamelCase.
+                        ---
+                        Many .condition.type values are consistent across resources like Available, but because arbitrary conditions can be
+                        useful (see .node.status.conditions), the ability to deconflict is important.
+                        The regex it matches is (dns1123SubdomainFmt/)?(qualifiedNameFmt)
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              hostKey:
+                description: HostKey is the SSH public key trusted for the machine.
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the generation last reconciled.
+                format: int64
+                type: integer
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: name must be at most 63 characters
+          rule: size(self.metadata.name) <= 63
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,10 +18,7 @@ import (
 	"github.com/docker/docker/errdefs"
 	"github.com/docker/go-connections/nat"
 	"go.uber.org/zap"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
-	"sigs.k8s.io/controller-runtime/pkg/client/config"
 
 	"github.com/web-seven/overlock/internal/nodeimage"
 )
@@ -252,9 +248,10 @@ func (e *Environment) CreateK3sDockerEnvironment(logger *zap.SugaredLogger) (_ s
 		return "", fmt.Errorf("failed to merge kubeconfig: %w", err)
 	}
 
-	// Create the engine-scoped node and any configuration-declared nodes before
-	// the engine (charts) is installed in Setup, so workloads can be scheduled
-	// onto the right nodes from the start.
+	// Create the engine-scoped node and any configuration-declared local nodes
+	// before the operator is installed in Setup, so workloads can be scheduled
+	// onto the right nodes from the start. Remote nodes are joined by the
+	// operator.
 	if err := e.setupK3sDockerNodes(ctx, logger); err != nil {
 		return "", err
 	}
@@ -263,13 +260,16 @@ func (e *Environment) CreateK3sDockerEnvironment(logger *zap.SugaredLogger) (_ s
 	return contextName, nil
 }
 
-// setupK3sDockerNodes creates the engine-scoped node required before charts are
-// installed, followed by any nodes declared in the environment configuration.
+// setupK3sDockerNodes creates the engine-scoped node the operator runs on,
+// followed by any local nodes declared in the environment configuration.
 func (e *Environment) setupK3sDockerNodes(ctx context.Context, logger *zap.SugaredLogger) error {
-	if err := e.CreateNode(ctx, scopeEngine, []string{scopeEngine}, nil, nil, logger); err != nil {
+	if err := e.CreateNode(ctx, scopeEngine, []string{scopeEngine}, nil, logger); err != nil {
 		return fmt.Errorf("failed to create engine node: %w", err)
 	}
 	for _, node := range e.nodes {
+		if node.Host != "" {
+			continue
+		}
 		if err := e.CreateNodeFromSpec(ctx, node, logger); err != nil {
 			return err
 		}
@@ -288,7 +288,8 @@ func (e *Environment) DeleteK3sDockerEnvironment(logger *zap.SugaredLogger) erro
 	}
 	defer dockerClient.Close()
 
-	// Remove remote node containers discovered via K8s node annotations.
+	// The operator removes the agents from remote machines, so it must do so
+	// while the cluster still runs.
 	e.deleteRemoteNodes(ctx, logger)
 
 	// Remove all local agent node containers (k3s-docker-<env>-*).
@@ -385,151 +386,6 @@ func (e *Environment) RefreshK3sDockerKubeconfig(ctx context.Context, logger *za
 	}
 	logger.Debugf("Refreshed kubeconfig for %s -> %s", contextName, serverURL)
 	return nil
-}
-
-// deleteRemoteNodes finds K8s nodes with SSH annotations and removes their
-// containers on the remote hosts before the cluster is torn down.
-func (e *Environment) deleteRemoteNodes(ctx context.Context, logger *zap.SugaredLogger) {
-	contextName := e.K3sDockerContextName()
-	restConfig, err := config.GetConfigWithContext(contextName)
-	if err != nil {
-		logger.Debugf("Could not get kubeconfig for remote node cleanup: %v", err)
-		return
-	}
-	kubeClient, err := kubernetes.NewForConfig(restConfig)
-	if err != nil {
-		logger.Debugf("Could not create kube client for remote node cleanup: %v", err)
-		return
-	}
-
-	nodes, err := kubeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
-	if err != nil {
-		logger.Debugf("Could not list nodes for remote node cleanup: %v", err)
-		return
-	}
-
-	for _, node := range nodes.Items {
-		remote := remoteFromNodeAnnotations(ctx, kubeClient, node.Name, logger)
-		if remote == nil {
-			continue
-		}
-		shortName := node.Labels[nodeLabel]
-		if shortName == "" {
-			shortName = strings.TrimPrefix(node.Name, e.name+"-")
-		}
-		if err := e.DeleteNode(ctx, shortName, nil, remote, logger); err != nil {
-			logger.Warnf("Failed to delete remote node %q: %v", node.Name, err)
-		}
-		remote.Close()
-	}
-}
-
-// waitForAPIServer polls the Kubernetes API server until it responds successfully
-// or the context deadline / k3sReadinessTimeout is reached.
-func (e *Environment) waitForAPIServer(ctx context.Context, kubeClient *kubernetes.Clientset, logger *zap.SugaredLogger) error {
-	timeout := time.NewTimer(k3sReadinessTimeout)
-	defer timeout.Stop()
-	ticker := time.NewTicker(k3sReadinessPollInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timeout.C:
-			return fmt.Errorf("timeout waiting for API server to be ready after %s", k3sReadinessTimeout)
-		case <-ticker.C:
-			if _, err := kubeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil {
-				return nil
-			}
-			logger.Debug("Waiting for API server to be ready...")
-		}
-	}
-}
-
-// startStopRemoteNodes connects to the K8s cluster and starts or stops the
-// Docker container for each remote node (nodes with SSH annotations).
-// action must be "start" or "stop".
-func (e *Environment) startStopRemoteNodes(ctx context.Context, action string, logger *zap.SugaredLogger) {
-	contextName := e.K3sDockerContextName()
-	restConfig, err := config.GetConfigWithContext(contextName)
-	if err != nil {
-		logger.Debugf("Could not get kubeconfig for remote node %s: %v", action, err)
-		return
-	}
-	kubeClient, err := kubernetes.NewForConfig(restConfig)
-	if err != nil {
-		logger.Debugf("Could not create kube client for remote node %s: %v", action, err)
-		return
-	}
-
-	if action == "start" {
-		logger.Debug("Waiting for API server to be ready before starting remote nodes...")
-		if err := e.waitForAPIServer(ctx, kubeClient, logger); err != nil {
-			logger.Warnf("API server not ready, skipping remote node start: %v", err)
-			return
-		}
-	}
-
-	nodes, err := kubeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
-	if err != nil {
-		logger.Debugf("Could not list nodes for remote node %s: %v", action, err)
-		return
-	}
-
-	var dockerClient *docker.Client
-	if action == "start" {
-		dockerClient, err = docker.NewClientWithOpts(docker.FromEnv, docker.WithAPIVersionNegotiation())
-		if err != nil {
-			logger.Warnf("Failed to create Docker client for WireGuard tunnel: %v", err)
-		} else {
-			defer dockerClient.Close()
-		}
-	}
-
-	for _, node := range nodes.Items {
-		var remote *SSHClient
-		if action == "start" {
-			for attempt := 1; attempt <= 5; attempt++ {
-				remote = remoteFromNodeAnnotations(ctx, kubeClient, node.Name, logger)
-				if remote != nil {
-					break
-				}
-				logger.Debugf("Retrying SSH connection to node %q (%d/5)...", node.Name, attempt)
-				time.Sleep(3 * time.Second)
-			}
-		} else {
-			remote = remoteFromNodeAnnotations(ctx, kubeClient, node.Name, logger)
-		}
-		if remote == nil {
-			continue
-		}
-		shortName := node.Labels[nodeLabel]
-		if shortName == "" {
-			shortName = strings.TrimPrefix(node.Name, e.name+"-")
-		}
-		containerName := e.nodeContainerName(shortName)
-
-		if action == "start" && dockerClient != nil {
-			peerIdx := -1
-			if s := node.Annotations[annWGPeerIdx]; s != "" {
-				if idx, err := strconv.Atoi(s); err == nil {
-					peerIdx = idx
-				}
-			}
-			if peerIdx >= 0 {
-				if err := e.ensureRemotePeer(ctx, dockerClient, remote, peerIdx, logger); err != nil {
-					logger.Warnf("Failed to ensure WireGuard peer for %s: %v", remote.Host, err)
-				}
-			}
-		}
-
-		logger.Infof("Remote node %q: running docker %s %s on %s", node.Name, action, containerName, remote.Host)
-		if _, err := remote.Run(fmt.Sprintf("docker %s %s", action, containerName)); err != nil {
-			logger.Warnf("Failed to %s remote container %q on %s: %v", action, containerName, remote.Host, err)
-		}
-		remote.Close()
-	}
 }
 
 // writeFlannelConf packages the flannel net-conf JSON into a tar stream and

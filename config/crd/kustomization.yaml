@@ -1,2 +1,3 @@
 resources:
   - bases/overlock.app_environments.yaml
+  - bases/overlock.app_remotenodes.yaml

@@ -18,13 +18,12 @@ const (
 	// FieldOwner is the server-side apply field manager of the CLI.
 	FieldOwner = "overlock"
 
-	crdName      = "environments.overlock.app"
 	crdTimeout   = time.Minute
 	pollInterval = 2 * time.Second
 )
 
 // InstallOperator installs or upgrades the operator with server-side apply and
-// waits until the Environment CRD is established.
+// waits until its CRDs are established.
 func InstallOperator(ctx context.Context, c client.Client, opts Options, logger *zap.SugaredLogger) error {
 	objs, err := Manifests(opts)
 	if err != nil {
@@ -36,13 +35,18 @@ func InstallOperator(ctx context.Context, c client.Client, opts Options, logger 
 			return fmt.Errorf("failed to apply %s %s: %w", obj.GetKind(), obj.GetName(), err)
 		}
 	}
-	return waitCRDEstablished(ctx, c)
+	for _, name := range []string{"environments.overlock.app", "remotenodes.overlock.app"} {
+		if err := waitCRDEstablished(ctx, c, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func waitCRDEstablished(ctx context.Context, c client.Client) error {
+func waitCRDEstablished(ctx context.Context, c client.Client, name string) error {
 	err := wait.PollUntilContextTimeout(ctx, pollInterval, crdTimeout, true, func(ctx context.Context) (bool, error) {
 		crd := &apiextensionsv1.CustomResourceDefinition{}
-		if err := c.Get(ctx, types.NamespacedName{Name: crdName}, crd); err != nil {
+		if err := c.Get(ctx, types.NamespacedName{Name: name}, crd); err != nil {
 			return false, client.IgnoreNotFound(err)
 		}
 		for _, cond := range crd.Status.Conditions {
@@ -53,7 +57,7 @@ func waitCRDEstablished(ctx context.Context, c client.Client) error {
 		return false, nil
 	})
 	if err != nil {
-		return fmt.Errorf("CRD %s is not established: %w", crdName, err)
+		return fmt.Errorf("CRD %s is not established: %w", name, err)
 	}
 	return nil
 }

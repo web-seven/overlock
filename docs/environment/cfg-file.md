@@ -78,9 +78,10 @@ Each entry in `nodes` accepts the same parameters as `overlock env node create`:
 |------------|------|---------|-------------|
 | `name` | string | — | Name of the node (required) |
 | `host` | string | — | Remote host to create the node on via SSH. Omit for a local node. |
-| `user` | string | `root` | SSH user for the remote host |
-| `port` | int | `22` | SSH port for the remote host |
-| `key` | string | `~/.ssh/id_rsa` | Path to the SSH private key |
+| `user` | string | — | SSH user for the remote host (required with `host`) |
+| `port` | int | — | SSH port for the remote host (required with `host`) |
+| `key` | string | — | Path to the SSH private key (required with `host`) |
+| `tunnel_port` | int | `51820` | UDP port of the tunnel on the remote host |
 | `scopes` | list of strings | — | Node scopes, e.g. `engine`, `workloads` |
 | `taints` | list of strings | — | Node taints in `key:value` format, e.g. `dedicated:gpu` |
 | `cpu` | string | — | CPU limit for the node container (e.g. `2`, `0.5`, `50%`) |
@@ -111,7 +112,7 @@ Settings are split as follows:
 
 | CLI-specific (top level) | Operator-compatible (`environment`) |
 |--------------------------|-------------------------------------|
-| `engine`, `engine_config`, ports, `context`, `mount`, `cpu`, `nodes` (SSH, Docker, WireGuard) | `crossplane`, `providers`, `configurations`, `functions`, `tools`, `adminServiceAccount` |
+| `engine`, `engine_config`, ports, `context`, `mount`, `cpu`, `nodes` | `crossplane`, `providers`, `configurations`, `functions`, `tools`, `adminServiceAccount` |
 
 The legacy top-level keys (`providers`, `configurations`, `functions`, max
 reconcile rate and admin service account options) keep working. When a value
@@ -177,6 +178,7 @@ nodes:
   - name: worker-1
     host: 10.0.0.5
     user: root
+    port: 22
     key: ~/.ssh/id_rsa
     scopes: [engine, workloads]
     taints: [dedicated:gpu]
@@ -184,7 +186,7 @@ nodes:
     scopes: [workloads]
 ```
 
-Nodes are created in list order, after the environment itself is up — equivalent to running `overlock env node create` once per entry. Node creation is only supported for the `k3s-docker` engine.
+Local nodes are created in list order before the components are installed. Nodes with a `host` are submitted to the operator as [RemoteNode](../guide/remote-nodes.md) resources, which joins them in parallel. `nodes` is only supported for the `k3s-docker` engine.
 
 ### Layered config workflow
 

@@ -9,9 +9,10 @@ Kubernetes cluster: Crossplane, its packages and supporting tools. It is a
 Kubernetes custom resource, so the same specification can be stored in Git,
 applied with `kubectl`, and reconciled by an operator.
 
-How the cluster itself is created (engine, ports, mounts, nodes, SSH, Docker,
-WireGuard) is CLI-specific and is **not** part of this API. Those settings stay
-at the top level of [overlock.yaml](cfg-file.md).
+How the cluster itself is created (engine, ports, mounts, local nodes) is
+CLI-specific and is **not** part of this API. Those settings stay at the top
+level of [overlock.yaml](cfg-file.md). Remote machines are joined with
+[RemoteNode](../guide/remote-nodes.md) resources.
 
 ---
 
