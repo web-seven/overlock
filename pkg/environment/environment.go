@@ -286,7 +286,6 @@ func (e *Environment) Start(ctx context.Context, switcher bool, logger *zap.Suga
 		if err := e.RefreshK3sDockerKubeconfig(ctx, logger); err != nil {
 			logger.Warnf("Failed to refresh k3s-docker kubeconfig: %v", err)
 		}
-		e.startStopRemoteNodes(ctx, "start", logger)
 	}
 
 	if switcher {
@@ -302,10 +301,6 @@ func (e *Environment) Start(ctx context.Context, switcher bool, logger *zap.Suga
 
 // Stop Environment
 func (e *Environment) Stop(ctx context.Context, logger *zap.SugaredLogger) error {
-	if e.engine == "k3s-docker" {
-		e.startStopRemoteNodes(ctx, "stop", logger)
-	}
-
 	dockerClient, err := docker.NewClientWithOpts(docker.FromEnv)
 	if err != nil {
 		return err

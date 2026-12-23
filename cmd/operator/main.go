@@ -1,5 +1,5 @@
 // Command overlock-operator runs the Overlock Kubernetes operator, which
-// reconciles Environment resources in the cluster it is deployed to.
+// reconciles Environment and RemoteNode resources in the cluster it is deployed to.
 package main
 
 import (
@@ -26,16 +26,17 @@ import (
 	"github.com/web-seven/overlock/api/v1alpha1"
 	"github.com/web-seven/overlock/internal/controller"
 	"github.com/web-seven/overlock/internal/namespace"
+	"github.com/web-seven/overlock/internal/remotenode"
 )
 
 func main() {
 	var metricsAddr, probeAddr string
 	var leaderElect bool
-	var imageStoreImage string
+	var nodeImage string
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metrics endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.BoolVar(&leaderElect, "leader-elect", false, "Enable leader election for the controller manager.")
-	flag.StringVar(&imageStoreImage, "image-store-image", "", "Image of the image store. Defaults to the image of the operator pod.")
+	flag.StringVar(&nodeImage, "node-image", "", "Image of the image store and the tunnel, which run on nodes. Defaults to the image of the operator pod.")
 	opts := ctrlzap.Options{}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -68,15 +69,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	if imageStoreImage == "" {
+	if nodeImage == "" {
 		// The API may not be reachable yet, e.g. while K3s restarts; without
-		// the image the image store cannot run, so retry and otherwise exit to
-		// let the pod restart instead of running without it.
+		// the image the image store and the tunnel cannot run, so retry and
+		// otherwise exit to let the pod restart instead of running without it.
 		ctx, cancel := context.WithTimeout(context.Background(), ownImageTimeout)
-		imageStoreImage, err = ownImage(ctx, mgr.GetAPIReader(), ownImageInterval)
+		nodeImage, err = ownImage(ctx, mgr.GetAPIReader(), ownImageInterval)
 		cancel()
 		if err != nil {
-			setupLog.Error(err, "unable to get the operator image for the image store")
+			setupLog.Error(err, "unable to get the operator image")
 			os.Exit(1)
 		}
 	}
@@ -84,9 +85,18 @@ func main() {
 		Client:          mgr.GetClient(),
 		Scheme:          mgr.GetScheme(),
 		Releases:        controller.NewHelmReleases(restConfig),
-		ImageStoreImage: imageStoreImage,
+		ImageStoreImage: nodeImage,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", v1alpha1.EnvironmentKind)
+		os.Exit(1)
+	}
+	if err := (&controller.RemoteNodeReconciler{
+		Client:      mgr.GetClient(),
+		APIReader:   mgr.GetAPIReader(),
+		Agents:      remotenode.SSHAgents{},
+		TunnelImage: nodeImage,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", v1alpha1.RemoteNodeKind)
 		os.Exit(1)
 	}
 
@@ -112,7 +122,7 @@ const (
 )
 
 // ownImage returns the image of the operator pod (POD_NAME and POD_NAMESPACE
-// from the downward API), which also contains the image store. It retries
+// from the downward API), which also contains the image store and the tunnel. It retries
 // every interval until ctx is done, and returns an empty image without error
 // when not running in a pod.
 func ownImage(ctx context.Context, reader client.Reader, interval time.Duration) (string, error) {

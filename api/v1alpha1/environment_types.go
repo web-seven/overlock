@@ -48,8 +48,8 @@ const (
 
 // EnvironmentSpec is the operator-compatible specification of an Overlock
 // environment: what is installed inside a Kubernetes cluster. How the cluster
-// itself is created (engine, nodes, SSH, Docker, WireGuard) is CLI-specific
-// and intentionally not part of this API.
+// itself is created (engine, ports, Docker) is CLI-specific and intentionally
+// not part of this API; remote machines are joined with RemoteNode.
 type EnvironmentSpec struct {
 	// Crossplane configures the Crossplane engine installation.
 	// +optional
@@ -117,7 +117,7 @@ type RegistrySpec struct {
 	Prefixes []string `json:"prefixes"`
 
 	// RewritePrefix replaces the matched prefix, e.g.
-	// "registry.overlock-system.svc.cluster.local/crossplane-contrib/".
+	// "registry.<namespace>.svc.cluster.local/crossplane-contrib/".
 	// +optional
 	RewritePrefix string `json:"rewritePrefix,omitempty"`
 

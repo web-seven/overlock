@@ -28,3 +28,27 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - overlock.app
+  resources:
+  - remotenodes
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - overlock.app
+  resources:
+  - remotenodes/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - overlock.app
+  resources:
+  - remotenodes/status
+  verbs:
+  - get
+  - patch
+  - update

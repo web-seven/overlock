@@ -1,0 +1,10 @@
+# The SSH key is read from the Secret "overlock-ssh" in the namespace of the
+# operator, see docs/guide/remote-nodes.md.
+apiVersion: overlock.app/v1alpha1
+kind: RemoteNode
+metadata:
+  name: worker
+spec:
+  host: 192.0.2.10
+  labels:
+    overlock.app/scope: engine
