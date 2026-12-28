@@ -21,7 +21,7 @@ When you create an environment, you choose the engine that runs the underlying K
 | `k3d` | k3s inside Docker, lightweight alternative to KinD |
 
 > [!TIP]
-> If you're just getting started, `kind` is the right choice. Switch to `k3s-docker` when you want to add extra nodes — either [local Docker containers](local-nodes.md) or [remote machines over SSH](remote-nodes.md).
+> If you're just getting started, `kind` is the right choice. Switch to `k3s-docker` when you want to add extra nodes — either [local Docker containers](local-nodes.md) or [remote machines](remote-nodes.md).
 
 ---
 

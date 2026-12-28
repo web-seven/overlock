@@ -79,41 +79,59 @@ overlock environment delete <name>
 
 ### `overlock environment node create`
 
-Add a remote node to a k3s-docker environment via SSH.
+Add a node to an environment: a container on this machine, or with `--host` a
+remote machine, which the operator joins over SSH. Local nodes need the
+`k3s-docker` engine; remote nodes need a K3s based environment, including
+[Docker Compose](environment/compose.md).
 
 ```bash
 overlock environment node create <name> [options]
 ```
 
 **Options:**
-- `--env`: Target environment name
-- `--host`: Remote host IP address
+- `--environment`: Target environment name (`k3s-docker` engine)
+- `--context`: Kubernetes context of the target environment, instead of `--environment`
 - `--scopes`: Node scopes (e.g., `engine`, `workloads`)
+- `--taints`: Node taints in `key:value` format
+- `--cpu`: CPU limit for the node container (e.g., `2`, `0.5`, `50%`)
+- `--mount`: Bind mount in `host:container` format (local nodes only)
+- `--host`: Remote host address
 - `--user`: SSH user (default: `root`)
 - `--port`: SSH port (default: `22`)
 - `--key`: Path to SSH private key (default: `~/.ssh/id_rsa`)
-- `--cpu`: CPU limit for the node container (e.g., `2`, `0.5`, `50%`)
+- `--tunnel-port`: UDP port of the tunnel on the remote host (default: `51820`)
+- `--wait`: How long to wait for a remote node (default: `5m`, `0` does not wait)
 
 **Example:**
 ```bash
-overlock env node create my-node --env my-env --host 192.168.1.100 --scopes engine
+overlock env node create my-node --environment my-env --host 192.168.1.100 --scopes engine
+```
+
+### `overlock environment node manifest`
+
+Print the `RemoteNode` resource of a remote machine instead of applying it. It
+accepts the same settings as `node create --host`.
+
+```bash
+overlock env node manifest my-node --host 192.168.1.100 --scopes engine > nodes.yaml
 ```
 
 ### `overlock environment node delete`
 
-Remove a remote node from a k3s-docker environment.
+Remove a node from an environment. A remote node is drained and its agent is
+removed from the machine.
 
 ```bash
 overlock environment node delete <name> [options]
 ```
 
 **Options:**
-- `--env`: Target environment name
-- `--host`: Remote host IP address
+- `--environment`: Target environment name
+- `--context`: Kubernetes context of the target environment, instead of `--environment`
 
 **Example:**
 ```bash
-overlock env node delete my-node --env my-env --host 192.168.1.100
+overlock env node delete my-node --environment my-env
 ```
 
 ## Provider Management

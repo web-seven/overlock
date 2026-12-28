@@ -51,6 +51,7 @@ Settings are read from the shell environment or an `.env` file next to
 | `OVERLOCK_API_PORT` | `6443` | Kubernetes API port |
 | `OVERLOCK_HTTP_PORT` | `8080` | Host port for port 80 (LoadBalancer services) |
 | `OVERLOCK_HTTPS_PORT` | `8443` | Host port for port 443 (LoadBalancer services) |
+| `OVERLOCK_SSH_KEY_FILE` | — | SSH private key for the machines in `nodes.yaml` |
 
 Ports are published on `127.0.0.1` by default, so the API is not reachable from
 other machines. Set `OVERLOCK_BIND_ADDRESS=0.0.0.0` to expose them.
@@ -101,6 +102,43 @@ spec:
   imageStore:
     enabled: true
     cache: ["xpkg.crossplane.io/", "xpkg.upbound.io/"]
+```
+
+### Remote Nodes
+
+To join remote machines, put their `RemoteNode` resources in `nodes.yaml` next
+to `compose.yaml` and set the SSH key:
+
+```yaml
+apiVersion: overlock.app/v1alpha1
+kind: RemoteNode
+metadata:
+  name: vps
+spec:
+  host: 192.0.2.10
+  labels:
+    overlock.app/scope: engine
+```
+
+```bash
+OVERLOCK_SSH_KEY_FILE=~/.ssh/id_rsa docker compose up -d --force-recreate
+kubectl get remotenodes
+```
+
+The key is stored in the Secret `overlock-ssh`, the default of `RemoteNode`
+resources. Put `OVERLOCK_SSH_KEY_FILE` in `.env` to keep it for later starts.
+Compose opens no ports for this; only the remote machine needs to be reachable.
+See [Remote Nodes](../guide/remote-nodes.md) for its requirements.
+
+`nodes.yaml` is applied on every start. A node removed from the file is removed
+from the cluster and its machine on the next start, but deleting the whole file
+keeps its nodes; delete them with `kubectl delete remotenode <name>`. After `docker compose down` and `up` nodes
+reconnect on their own. `docker compose down -v` deletes the cluster without
+cleaning up machines, so delete the remote nodes first:
+
+```bash
+kubectl delete remotenodes --all
+docker compose down -v
 ```
 
 ### Persistent State
@@ -200,13 +238,9 @@ that mounts the volume has full access to the cluster.
 
 ## Limitations
 
-- **Nodes:** `overlock env node create` and `env node delete` only manage
-  environments created by the CLI with the `k3s-docker` engine. They look up
-  the server container (`k3s-docker-<name>`), the kube context
-  (`k3s-docker-<name>`) and the WireGuard network (`overlock-<name>`) created
-  by `overlock env create`, which a Compose environment does not have. Remote
-  nodes over SSH and WireGuard therefore cannot be added to a Compose
-  environment.
+- **Local nodes:** `overlock env node create` without `--host` only manages
+  environments created by the CLI with the `k3s-docker` engine. Remote nodes
+  work, with `--context` instead of `--environment`.
 - **Other CLI environment commands:** `env start`, `env stop`, `env delete`
   and `env upgrade` do not apply; use `docker compose start`, `stop`, `down`
   and a newer image instead.

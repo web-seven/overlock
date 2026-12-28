@@ -6,7 +6,9 @@ slug: /environment/operator
 
 The Overlock operator runs inside a Kubernetes cluster and reconciles
 [Environment](spec.md) resources: it installs, upgrades and removes Crossplane,
-its packages and supporting tools so the cluster matches the specification.
+its packages and supporting tools so the cluster matches the specification. It
+also joins the machines of [RemoteNode](../guide/remote-nodes.md) resources to
+the cluster.
 
 ---
 
@@ -138,6 +140,25 @@ missing images. Spegel remains useful to distribute images between nodes,
 which goes through containerd's mirror support; images imported into
 containerd (rather than pulled) are only shared once their content carries the
 `containerd.io/distribution.source.<registry>=<repository>` labels.
+
+## Remote Nodes
+
+For each [RemoteNode](../guide/remote-nodes.md) the operator starts one
+container on the machine over SSH: a K3s agent in the version of the cluster,
+together with its end of a WireGuard tunnel.
+
+- **Tunnel:** the DaemonSet `overlock-tunnel` runs on the local nodes in the
+  network of the node. The oldest ready one is the gateway and dials the remote
+  nodes. For Docker based clusters that network is the one of the node
+  container, so nothing changes on the host. The tunnel uses the network
+  `10.213.0.0/24` and exists only while there are remote nodes.
+- **Join token:** each node has its own bootstrap token, revoked when the
+  `RemoteNode` is deleted.
+- **Repair:** the operator checks every node when it changes and every five
+  minutes, and updates the agent when the K3s version or the address of the
+  server changes.
+
+---
 
 ## Ownership
 

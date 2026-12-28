@@ -15,7 +15,9 @@ COPY pkg/ pkg/
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o overlock-operator ./cmd/operator \
  && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w" -o overlock-imagestore ./cmd/imagestore
+    go build -trimpath -ldflags="-s -w" -o overlock-imagestore ./cmd/imagestore \
+ && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o overlock-tunnel ./cmd/tunnel
 
 # Helm caches charts under $HOME/.cache, which is writable for the nonroot user.
 FROM gcr.io/distroless/static:nonroot
@@ -23,6 +25,8 @@ WORKDIR /
 COPY --from=builder /workspace/overlock-operator .
 # The image store runs from the same image on every node (see imagestore).
 COPY --from=builder /workspace/overlock-imagestore .
+# The tunnel to remote nodes also runs from it, on local and remote nodes.
+COPY --from=builder /workspace/overlock-tunnel .
 USER 65532:65532
 
 ENTRYPOINT ["/overlock-operator"]

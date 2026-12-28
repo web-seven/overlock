@@ -50,6 +50,7 @@ func TestManifests(t *testing.T) {
 	for _, want := range []string{
 		"Namespace/" + namespace.Namespace,
 		"CustomResourceDefinition/environments.overlock.app",
+		"CustomResourceDefinition/remotenodes.overlock.app",
 		"ServiceAccount/overlock-operator",
 		"ClusterRole/overlock-operator",
 		"ClusterRoleBinding/overlock-operator",

@@ -18,11 +18,13 @@
 #   OVERLOCK_API_PORT          Kubernetes API port (default: 6443)
 #   OVERLOCK_HTTP_PORT         host port for 80 (default: 8080)
 #   OVERLOCK_HTTPS_PORT        host port for 443 (default: 8443)
+#   OVERLOCK_SSH_KEY_FILE      SSH private key for the machines in ./nodes.yaml
 #
 # This directory is mounted into the container: the kubeconfig is written to
 # ./kubeconfig (context named after OVERLOCK_ENVIRONMENT_NAME), and an
 # Environment resource in ./environment.yaml (e.g. from "overlock env
-# manifest"), if present, replaces the profile.
+# manifest"), if present, replaces the profile. RemoteNode resources in
+# ./nodes.yaml, if present, join remote machines to the environment.
 #
 # Other services reach the API at https://k3s:<port> with the kubeconfig in the
 # "kubeconfig" volume; see the commented example service below.
@@ -49,6 +51,8 @@ services:
       OVERLOCK_PROFILE: ${OVERLOCK_PROFILE:-default}
       OVERLOCK_ENGINE_NAMESPACE: ${OVERLOCK_ENGINE_NAMESPACE:-overlock-system}
       OVERLOCK_ENVIRONMENT_FILE: /overlock/environment.yaml
+      OVERLOCK_NODES_FILE: /overlock/nodes.yaml
+      OVERLOCK_SSH_KEY_FILE: /etc/overlock/ssh/key
       OVERLOCK_KUBECONFIG_OUTPUT: /overlock/kubeconfig
       OVERLOCK_KUBECONFIG_CONTEXT: ${OVERLOCK_ENVIRONMENT_NAME:-overlock}
       OVERLOCK_KUBECONFIG_SHARED_OUTPUT: /kubeconfig/config
@@ -61,6 +65,8 @@ services:
       - k3s-data:/var/lib/rancher/k3s
       # The directory of this file always exists, so Docker creates nothing.
       - .:/overlock
+      # An empty file when there is no key.
+      - ${OVERLOCK_SSH_KEY_FILE:-/dev/null}:/etc/overlock/ssh/key:ro
       # Kubeconfig for other containers (server https://k3s:<port>).
       - kubeconfig:/kubeconfig
       # Images loaded by the Overlock CLI, in a sub-folder of the K3s images

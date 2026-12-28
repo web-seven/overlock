@@ -238,29 +238,14 @@ cat /proc/sys/fs/inotify/max_user_watches
 
 ## Firewall Configuration for Remote Nodes
 
-When using `k3s-docker` engine with remote nodes via SSH, the server host firewall must allow K3s traffic. If using `firewalld`:
-
-### Open required ports
+[Remote nodes](guide/remote-nodes.md) need two open ports on the remote machine: SSH and the UDP port of the tunnel. The machine running the environment needs none. If the remote machine uses `firewalld`:
 
 ```bash
-sudo firewall-cmd --zone=public --add-port=6443/tcp --permanent   # K3s API server
-sudo firewall-cmd --zone=public --add-port=6444/tcp --permanent   # K3s supervisor
-sudo firewall-cmd --zone=public --add-port=8472/udp --permanent   # Flannel VXLAN overlay
-sudo firewall-cmd --zone=public --add-port=10250/tcp --permanent  # Kubelet
-```
-
-### Trust K3s interfaces
-
-```bash
-sudo firewall-cmd --zone=trusted --add-interface=cni0 --permanent
-sudo firewall-cmd --zone=trusted --add-interface=flannel.1 --permanent
-```
-
-### Apply changes
-
-```bash
+sudo firewall-cmd --zone=public --add-port=51820/udp --permanent
 sudo firewall-cmd --reload
 ```
+
+If a node stays `Progressing`, check that the port is also open in the security group of the cloud provider.
 
 ## Getting Help
 

@@ -25,6 +25,15 @@ spec:
         app.kubernetes.io/name: overlock-operator
     spec:
       serviceAccountName: overlock-operator
+      # Remote nodes depend on the operator for their tunnel, so it must not
+      # run on one of them.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: overlock.app/remote-node
+                    operator: DoesNotExist
       securityContext:
         runAsNonRoot: true
       containers:

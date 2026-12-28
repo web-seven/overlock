@@ -1,4 +1,4 @@
-// Package v1alpha1 contains the operator-compatible Overlock Environment API.
+// Package v1alpha1 contains the Overlock operator API.
 //
 // +kubebuilder:object:generate=true
 // +groupName=overlock.app

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"time"
 
@@ -26,21 +25,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 
 	"github.com/web-seven/overlock/internal/nodeimage"
+
+	"github.com/web-seven/overlock/api/v1alpha1"
 )
 
 const (
-	scopeLabel     = "overlock.app/scope"
-	nodeLabel      = "overlock.app/node"
-	scopeEngine    = "engine"
-	scopeWorkloads = "workloads"
-	scopeEffect    = "NoSchedule"
-
-	annSSHHost        = "overlock.app/ssh-host"
-	annSSHUser        = "overlock.app/ssh-user"
-	annSSHPort        = "overlock.app/ssh-port"
-	annSSHKey         = "overlock.app/ssh-key"
-	annWGPeerIdx      = "overlock.app/wg-peer-idx"
-	annWGRemotePubkey = "overlock.app/wg-remote-pubkey"
+	scopeLabel  = "overlock.app/scope"
+	nodeLabel   = "overlock.app/node"
+	scopeEngine = "engine"
+	scopeEffect = "NoSchedule"
 )
 
 // formatTaint converts a user-provided "key:value" taint to K8s format "key=value:NoSchedule".
@@ -83,44 +76,25 @@ type NodeSpec struct {
 	Taints []string `yaml:"taints,omitempty"`
 	Cpu    string   `yaml:"cpu,omitempty"`
 	Mount  []string `yaml:"mount,omitempty"`
+	// TunnelPort is the UDP port of the tunnel on the remote host.
+	TunnelPort int `yaml:"tunnel_port,omitempty"`
 }
 
-// CreateNodeFromSpec creates a single node described by spec. It builds an SSH
-// client for remote hosts and applies the spec's per-node CPU and mounts before
-// delegating to CreateNode.
+// CreateNodeFromSpec creates the local node described by spec, applying its
+// CPU limit and mounts before delegating to CreateNode.
 func (e *Environment) CreateNodeFromSpec(ctx context.Context, spec NodeSpec, logger *zap.SugaredLogger) error {
 	if spec.Name == "" {
 		return fmt.Errorf("node configuration requires a name")
 	}
-
-	var remote *SSHClient
-	if spec.Host != "" {
-		if spec.User == "" || spec.Port == 0 || spec.Key == "" {
-			return fmt.Errorf("node %q: user, port and key are required when host is set, refusing to fall back to insecure defaults", spec.Name)
+	for _, m := range spec.Mount {
+		if len(strings.SplitN(m, ":", 2)) != 2 {
+			return fmt.Errorf("invalid mount format %q for node %q, expected host:container", m, spec.Name)
 		}
-		var err error
-		remote, err = NewSSHClient(spec.Host, spec.User, spec.Port, spec.Key)
-		if err != nil {
-			return fmt.Errorf("failed to create SSH client for node %q: %w", spec.Name, err)
-		}
-		defer remote.Close()
 	}
-
-	if remote != nil {
-		if len(spec.Mount) > 0 {
-			logger.Warnf("mount is only supported for local nodes, ignoring for remote host %s", spec.Host)
-		}
-	} else {
-		for _, m := range spec.Mount {
-			if len(strings.SplitN(m, ":", 2)) != 2 {
-				return fmt.Errorf("invalid mount format %q for node %q, expected host:container", m, spec.Name)
-			}
-		}
-		e.mounts = spec.Mount
-	}
+	e.mounts = spec.Mount
 	e.cpu = spec.Cpu
 
-	if err := e.CreateNode(ctx, spec.Name, spec.Scopes, spec.Taints, remote, logger); err != nil {
+	if err := e.CreateNode(ctx, spec.Name, spec.Scopes, spec.Taints, logger); err != nil {
 		return fmt.Errorf("failed to create node %q: %w", spec.Name, err)
 	}
 	return nil
@@ -128,8 +102,7 @@ func (e *Environment) CreateNodeFromSpec(ctx context.Context, spec NodeSpec, log
 
 // CreateNode creates a new K3s agent node as a Docker container that joins the
 // existing K3s server for this environment. Only supported for the k3s-docker engine.
-// When remote is non-nil, the Docker container is created on the remote host via SSH.
-func (e *Environment) CreateNode(ctx context.Context, nodeName string, scopes []string, taints []string, remote *SSHClient, logger *zap.SugaredLogger) error {
+func (e *Environment) CreateNode(ctx context.Context, nodeName string, scopes []string, taints []string, logger *zap.SugaredLogger) error {
 	if e.engine != "k3s-docker" {
 		return fmt.Errorf("node management is only supported for the k3s-docker engine, got %q", e.engine)
 	}
@@ -200,33 +173,13 @@ func (e *Environment) CreateNode(ctx context.Context, nodeName string, scopes []
 		logger.Warnf("Failed to clear stale node-password secret for %q: %v", k3sNodeName, err)
 	}
 
-	var (
-		peerIdx      int
-		remotePubkey string
-	)
-	if remote != nil {
-		peerIdx = nextRemotePeerIdx(ctx, kubeClient)
-		var wgErr error
-		remotePubkey, wgErr = e.addRemotePeer(ctx, dockerClient, remote, peerIdx, logger)
-		if wgErr != nil {
-			return fmt.Errorf("failed to set up WireGuard peer: %w", wgErr)
-		}
-		if err := e.createRemoteNode(ctx, dockerClient, nodeImage, remote, agentContainerName, k3sNodeName, nodeName, token, scopes, taints, logger); err != nil {
-			return err
-		}
-	} else {
-		if err := e.createLocalNode(ctx, dockerClient, nodeImage, agentContainerName, k3sNodeName, nodeName, token, scopes, taints, logger); err != nil {
-			return err
-		}
+	if err := e.createLocalNode(ctx, dockerClient, nodeImage, agentContainerName, k3sNodeName, nodeName, token, scopes, taints, logger); err != nil {
+		return err
 	}
 
 	// Discover the node by the overlock.app/node label.
 	actualNodeName, err := e.waitForNodeReadyByLabel(ctx, kubeClient, nodeName, logger)
 	if err != nil {
-		if remote != nil {
-			logger.Warnf("Node %q did not join the cluster; orphan container %q may remain on %s — remove it with: docker rm -f %s", nodeName, agentContainerName, remote.Host, agentContainerName)
-			e.removeRemotePeer(ctx, dockerClient, remote, peerIdx, remotePubkey, logger)
-		}
 		return err
 	}
 
@@ -234,13 +187,6 @@ func (e *Environment) CreateNode(ctx context.Context, nodeName string, scopes []
 	// because node-role.kubernetes.io is a protected namespace on the kubelet).
 	if err := labelNodeRoles(ctx, kubeClient, actualNodeName, scopes); err != nil {
 		logger.Warnf("Failed to label node %q with roles: %v", actualNodeName, err)
-	}
-
-	// Store SSH connection info and WireGuard peer info as annotations for cleanup.
-	if remote != nil {
-		if err := annotateRemoteNode(ctx, kubeClient, actualNodeName, remote, peerIdx, remotePubkey); err != nil {
-			logger.Warnf("Failed to annotate remote node %q: %v", actualNodeName, err)
-		}
 	}
 
 	// Find and delete previous nodes that had the same scope.
@@ -252,7 +198,8 @@ func (e *Environment) CreateNode(ctx context.Context, nodeName string, scopes []
 
 // replaceScopedNodes finds and deletes previous nodes that had the same scope.
 // The new node already has scope labels/taints via K3s agent flags,
-// so pods migrate automatically via label selectors.
+// so pods migrate automatically via label selectors. Remote nodes are managed
+// by the operator and stay.
 func (e *Environment) replaceScopedNodes(ctx context.Context, kubeClient *kubernetes.Clientset, scopes []string, actualNodeName string, logger *zap.SugaredLogger) {
 	for _, scope := range scopes {
 		oldNodes, err := findNodesWithScope(ctx, kubeClient, scope)
@@ -261,15 +208,10 @@ func (e *Environment) replaceScopedNodes(ctx context.Context, kubeClient *kubern
 		}
 		for i := range oldNodes {
 			oldNode := &oldNodes[i]
-			if oldNode.Name == actualNodeName {
+			if oldNode.Name == actualNodeName || oldNode.Labels[v1alpha1.LabelRemoteNode] != "" {
 				continue
 			}
 			logger.Debugf("Replacing old %s-scoped node %q...", scope, oldNode.Name)
-
-			oldRemote := remoteFromNodeAnnotations(ctx, kubeClient, oldNode.Name, logger)
-			if oldRemote != nil {
-				defer oldRemote.Close()
-			}
 
 			if err := e.deleteNodeByName(ctx, kubeClient, oldNode.Name, logger); err != nil {
 				logger.Warnf("Failed to delete old node %q from cluster: %v", oldNode.Name, err)
@@ -283,31 +225,8 @@ func (e *Environment) replaceScopedNodes(ctx context.Context, kubeClient *kubern
 				oldShortName = strings.TrimPrefix(oldNode.Name, e.name+"-")
 			}
 			agentContainer := e.nodeContainerName(oldShortName)
-			if oldRemote != nil {
-				done := make(chan struct{})
-				go func() {
-					defer close(done)
-					if s := oldNode.Annotations[annWGPeerIdx]; s != "" {
-						if idx, idxErr := strconv.Atoi(s); idxErr == nil {
-							if dc, dcErr := docker.NewClientWithOpts(docker.FromEnv, docker.WithAPIVersionNegotiation()); dcErr == nil {
-								e.removeRemotePeer(ctx, dc, oldRemote, idx, oldNode.Annotations[annWGRemotePubkey], logger)
-								dc.Close()
-							}
-						}
-					}
-					if err := e.deleteRemoteNode(oldRemote, agentContainer, logger); err != nil {
-						logger.Warnf("Failed to delete remote container %q: %v", agentContainer, err)
-					}
-				}()
-				select {
-				case <-done:
-				case <-time.After(30 * time.Second):
-					logger.Warnf("Timed out cleaning up old node on %s; orphan container %q may remain — remove with: docker rm -f %s", oldRemote.Host, agentContainer, agentContainer)
-				}
-			} else {
-				if err := e.deleteLocalNode(ctx, agentContainer, logger); err != nil {
-					logger.Warnf("Failed to delete local container %q: %v", agentContainer, err)
-				}
+			if err := e.deleteLocalNode(ctx, agentContainer, logger); err != nil {
+				logger.Warnf("Failed to delete local container %q: %v", agentContainer, err)
 			}
 		}
 	}
@@ -431,89 +350,12 @@ func (e *Environment) createLocalNode(ctx context.Context, dockerClient *docker.
 	return nil
 }
 
-// createRemoteNode creates a K3s agent container on a remote host via SSH,
-// using the environment's Docker bridge network (pre-created by setupWireGuardTunnel).
-func (e *Environment) createRemoteNode(_ context.Context, _ *docker.Client, image string, remote *SSHClient, agentContainerName, k3sNodeName, nodeName, token string, scopes []string, taints []string, logger *zap.SugaredLogger) error {
-	addrs := computeEnvNetAddrs(e.name)
-	k3sURL := fmt.Sprintf("https://%s:6443", addrs.serverIP)
-	logger.Debugf("Remote node will connect to K3s server at %s", k3sURL)
-
-	// Remove existing container so a fresh node is always created.
-	checkCmd := fmt.Sprintf("docker inspect %s >/dev/null 2>&1 && echo exists || echo missing", agentContainerName)
-	checkOut, err := remote.Run(checkCmd)
-	if err != nil {
-		logger.Debugf("Failed to check remote container: %v", err)
-	}
-	if strings.TrimSpace(checkOut) == "exists" {
-		logger.Debugf("Removing existing node container %q on remote host to create a fresh node.", agentContainerName)
-		if _, err := remote.Run(fmt.Sprintf("docker stop %s", agentContainerName)); err != nil {
-			logger.Warnf("Failed to stop existing remote container: %v", err)
-		}
-		if _, err := remote.Run(fmt.Sprintf("docker rm %s", agentContainerName)); err != nil {
-			return fmt.Errorf("failed to remove existing remote container: %w", err)
-		}
-		volumeName := agentContainerName + "-data"
-		if _, err := remote.Run(fmt.Sprintf("docker volume rm %s", volumeName)); err != nil {
-			logger.Warnf("Failed to remove remote volume %s: %v", volumeName, err)
-		}
-	}
-
-	scopeFlags := ""
-	for _, scope := range scopes {
-		scopeFlags += fmt.Sprintf(" --node-label %s=%s", scopeLabel, scope)
-	}
-	for _, taint := range taints {
-		scopeFlags += fmt.Sprintf(" --node-taint %s", formatTaint(taint))
-		scopeFlags += fmt.Sprintf(" --node-label %s", formatLabel(taint))
-	}
-
-	cpuFlag := ""
-	if e.cpu != "" && e.cpu != "0" {
-		nanoCPUs, err := parseCPU(e.cpu)
-		if err != nil {
-			return fmt.Errorf("invalid --cpu value: %w", err)
-		}
-		if nanoCPUs > 0 {
-			cpuFlag = fmt.Sprintf(" --cpus %g", float64(nanoCPUs)/1e9)
-		}
-	}
-
-	volumeName := agentContainerName + "-data"
-	dockerRunCmd := fmt.Sprintf(
-		"docker run -d --privileged --name %s --hostname %s --network %s -v /lib/modules:/lib/modules:ro -v %s:/var/lib/rancher/k3s --tmpfs /run --tmpfs /var/run -e K3S_URL=%s -e K3S_TOKEN=%s%s %s agent --node-name %s --node-label %s=%s --flannel-iface eth0%s",
-		agentContainerName, k3sNodeName, e.envNetworkName(), volumeName, k3sURL, token, cpuFlag, image, k3sNodeName, nodeLabel, nodeName, scopeFlags,
-	)
-
-	logger.Debugf("Creating node container %q on remote host %s...", agentContainerName, remote.Host)
-	if _, err := remote.Run(dockerRunCmd); err != nil {
-		return fmt.Errorf("failed to create remote node container: %w", err)
-	}
-
-	mssCmd := fmt.Sprintf(
-		"docker exec %s sh -c 'iptables -t mangle -C FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu'",
-		agentContainerName,
-	)
-	if _, err := remote.Run(mssCmd); err != nil {
-		logger.Warnf("Failed to apply MSS clamping on remote node %q: %v", agentContainerName, err)
-	}
-
-	logger.Debugf("Node container %q started on remote host, waiting for node to join the cluster...", agentContainerName)
-	return nil
-}
-
-// DeleteNode stops and removes the K3s agent node container. When the engine
-// scope was applied, this also clears nodeSelector and tolerations from
-// engine-related Helm charts. Only supported for the k3s-docker engine.
-// When remote is non-nil, the Docker container is removed on the remote host via SSH.
-func (e *Environment) DeleteNode(ctx context.Context, nodeName string, scopes []string, remote *SSHClient, logger *zap.SugaredLogger) error {
+// DeleteNode drains a local node and removes its K3s agent container. Only
+// supported for the k3s-docker engine.
+func (e *Environment) DeleteNode(ctx context.Context, nodeName string, logger *zap.SugaredLogger) error {
 	if e.engine != "k3s-docker" {
 		return fmt.Errorf("node management is only supported for the k3s-docker engine, got %q", e.engine)
 	}
-
-	var (
-		wgPeerIdx      = -1
-		wgRemotePubkey string
-	)
 
 	// Drain and delete the Kubernetes node before removing the container.
 	// Find the actual node name by label since --with-node-id appends a random suffix.
@@ -530,26 +372,6 @@ func (e *Environment) DeleteNode(ctx context.Context, nodeName string, scopes []
 			if err != nil {
 				logger.Warnf("Failed to find node with label %s=%s: %v", nodeLabel, nodeName, err)
 			} else {
-				// If remote is not provided, check node annotations for SSH details.
-				if remote == nil {
-					remote = remoteFromNodeAnnotations(ctx, kubeClient, actualName, logger)
-					if remote != nil {
-						defer remote.Close()
-					}
-				}
-
-				// Read WireGuard peer info before deleting the node from k8s.
-				if remote != nil {
-					if nodeObj, getErr := kubeClient.CoreV1().Nodes().Get(ctx, actualName, metav1.GetOptions{}); getErr == nil {
-						if s := nodeObj.Annotations[annWGPeerIdx]; s != "" {
-							if idx, convErr := strconv.Atoi(s); convErr == nil {
-								wgPeerIdx = idx
-							}
-						}
-						wgRemotePubkey = nodeObj.Annotations[annWGRemotePubkey]
-					}
-				}
-
 				if err := e.drainNode(ctx, kubeClient, actualName, logger); err != nil {
 					logger.Warnf("Failed to drain node %q: %v", actualName, err)
 				}
@@ -565,21 +387,7 @@ func (e *Environment) DeleteNode(ctx context.Context, nodeName string, scopes []
 		}
 	}
 
-	agentContainerName := e.nodeContainerName(nodeName)
-
-	if remote != nil {
-		dockerClient, err := docker.NewClientWithOpts(docker.FromEnv, docker.WithAPIVersionNegotiation())
-		if err != nil {
-			logger.Warnf("Failed to create Docker client for WireGuard teardown: %v", err)
-		} else {
-			if wgPeerIdx >= 0 {
-				e.removeRemotePeer(ctx, dockerClient, remote, wgPeerIdx, wgRemotePubkey, logger)
-			}
-			dockerClient.Close()
-		}
-		return e.deleteRemoteNode(remote, agentContainerName, logger)
-	}
-	return e.deleteLocalNode(ctx, agentContainerName, logger)
+	return e.deleteLocalNode(ctx, e.nodeContainerName(nodeName), logger)
 }
 
 // deleteLocalNode stops and removes a node container from the local Docker daemon.
@@ -618,33 +426,6 @@ func (e *Environment) deleteLocalNode(ctx context.Context, agentContainerName st
 	}
 
 	logger.Debugf("Node container %q deleted successfully.", agentContainerName)
-	return nil
-}
-
-// deleteRemoteNode stops and removes a node container on a remote host via SSH.
-func (e *Environment) deleteRemoteNode(remote *SSHClient, agentContainerName string, logger *zap.SugaredLogger) error {
-	logger.Debugf("Stopping node container %q on remote host %s...", agentContainerName, remote.Host)
-
-	checkOut, _ := remote.Run(fmt.Sprintf("docker inspect %s >/dev/null 2>&1 && echo exists || echo missing", agentContainerName))
-	if strings.TrimSpace(checkOut) == "missing" {
-		logger.Debugf("Node container %q not found on remote host, nothing to delete.", agentContainerName)
-		return nil
-	}
-
-	if _, err := remote.Run(fmt.Sprintf("docker stop %s", agentContainerName)); err != nil {
-		logger.Warnf("Failed to stop remote node container: %v", err)
-	}
-	if _, err := remote.Run(fmt.Sprintf("docker rm %s", agentContainerName)); err != nil {
-		return fmt.Errorf("failed to remove remote node container: %w", err)
-	}
-
-	// Remove the named volume used for the K3s data directory.
-	volumeName := agentContainerName + "-data"
-	if _, err := remote.Run(fmt.Sprintf("docker volume rm %s", volumeName)); err != nil {
-		logger.Warnf("Failed to remove remote volume %s: %v", volumeName, err)
-	}
-
-	logger.Debugf("Node container %q deleted from remote host.", agentContainerName)
 	return nil
 }
 
@@ -713,77 +494,6 @@ func findNodesWithScope(ctx context.Context, kubeClient *kubernetes.Clientset, s
 		return nil, fmt.Errorf("failed to list nodes with scope %q: %w", scope, err)
 	}
 	return nodes.Items, nil
-}
-
-// remoteFromNodeAnnotations builds an SSHClient from the node's SSH annotations.
-// Returns nil if the node has no SSH host annotation (i.e. it's a local node).
-func remoteFromNodeAnnotations(ctx context.Context, kubeClient *kubernetes.Clientset, nodeName string, logger *zap.SugaredLogger) *SSHClient {
-	node, err := kubeClient.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
-	if err != nil {
-		return nil
-	}
-	host := node.Annotations[annSSHHost]
-	if host == "" {
-		return nil
-	}
-	user := node.Annotations[annSSHUser]
-	if user == "" {
-		user = "root"
-	}
-	port := 22
-	if p, err := strconv.Atoi(node.Annotations[annSSHPort]); err == nil && p > 0 {
-		port = p
-	}
-	key := node.Annotations[annSSHKey]
-	remote, err := NewSSHClient(host, user, port, key)
-	if err != nil {
-		logger.Warnf("Failed to connect to remote host %s for node %q cleanup: %v", host, nodeName, err)
-		return nil
-	}
-	return remote
-}
-
-// annotateRemoteNode stores SSH connection info as annotations on the node
-// so that env delete can discover and clean up remote containers.
-func annotateRemoteNode(ctx context.Context, kubeClient *kubernetes.Clientset, nodeName string, remote *SSHClient, peerIdx int, remotePubkey string) error {
-	node, err := kubeClient.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
-	if err != nil {
-		return fmt.Errorf("failed to get node %q: %w", nodeName, err)
-	}
-	if node.Annotations == nil {
-		node.Annotations = make(map[string]string)
-	}
-	node.Annotations[annSSHHost] = remote.Host
-	node.Annotations[annSSHUser] = remote.User
-	node.Annotations[annSSHPort] = fmt.Sprintf("%d", remote.Port)
-	node.Annotations[annSSHKey] = remote.Key
-	node.Annotations[annWGPeerIdx] = strconv.Itoa(peerIdx)
-	node.Annotations[annWGRemotePubkey] = remotePubkey
-	if _, err = kubeClient.CoreV1().Nodes().Update(ctx, node, metav1.UpdateOptions{}); err != nil {
-		return fmt.Errorf("failed to update node %q annotations: %w", nodeName, err)
-	}
-	return nil
-}
-
-// nextRemotePeerIdx returns the next available WireGuard peer index by scanning
-// all node annotations for existing peer assignments.
-func nextRemotePeerIdx(ctx context.Context, kubeClient *kubernetes.Clientset) int {
-	nodes, err := kubeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return 0
-	}
-	maxIdx := -1
-	for _, node := range nodes.Items {
-		s := node.Annotations[annWGPeerIdx]
-		if s == "" {
-			continue
-		}
-		idx, err := strconv.Atoi(s)
-		if err == nil && idx > maxIdx {
-			maxIdx = idx
-		}
-	}
-	return maxIdx + 1
 }
 
 // getK3sToken reads the K3s node join token from inside the server container.

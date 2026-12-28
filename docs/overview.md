@@ -54,10 +54,10 @@ The `k3s-docker` engine supports multi-node clusters with dedicated node scoping
 overlock env create my-env --engine k3s-docker
 
 # Add a remote machine as an engine node (Crossplane, providers, functions, Kyverno, CertManager)
-overlock env node create my-remote-node --env my-env --host 192.168.1.100 --scopes engine
+overlock env node create my-remote-node --environment my-env --host 192.168.1.100 --scopes engine
 
 # Remove a remote node
-overlock env node delete my-remote-node --env my-env --host 192.168.1.100
+overlock env node delete my-remote-node --environment my-env
 
 # Delete environment (automatically cleans up all local and remote nodes)
 overlock env delete my-env --engine k3s-docker
@@ -65,10 +65,10 @@ overlock env delete my-env --engine k3s-docker
 
 **How it works:**
 - The k3s-docker engine creates an agentless K3s server with two default agent nodes: **workloads** (for user workloads and system services) and **engine** (dedicated to Crossplane, providers, functions, Kyverno, CertManager)
-- Remote nodes join the cluster via SSH — any Linux host with Docker installed can be added as a worker
+- The operator joins [remote nodes](guide/remote-nodes.md) via SSH — any Linux host with Docker installed can be added as a worker, also to environments started with Docker Compose
 - Node scoping uses Kubernetes labels and taints to isolate engine components from user workloads
-- Inter-node traffic is encrypted via **WireGuard** out of the box
-- On environment deletion, remote node containers are automatically discovered and cleaned up
+- Traffic to remote nodes is encrypted via **WireGuard** out of the box
+- `overlock env delete` also removes the agents from remote machines
 
 ## CPU Limits
 
@@ -83,7 +83,7 @@ overlock env create my-env --engine k3s-docker --cpu 0.5
 overlock env create my-env --engine k3s-docker --cpu 50%
 
 # Apply CPU limit to a specific remote node
-overlock env node create my-node --env my-env --host 192.168.1.100 --scopes engine --cpu 4
+overlock env node create my-node --environment my-env --host 192.168.1.100 --scopes engine --cpu 4
 ```
 
 ## Package Management

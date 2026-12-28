@@ -8,6 +8,8 @@
 #   the K3s auto-deploy manifests directory; the operator installs Crossplane
 #   and the tools. The Environment comes from a mounted file
 #   (OVERLOCK_ENVIRONMENT_FILE) or a bundled profile (OVERLOCK_PROFILE).
+# - Loads RemoteNode resources from a mounted file (OVERLOCK_NODES_FILE) and the
+#   SSH key of their machines (OVERLOCK_SSH_KEY_FILE).
 # - Reports environment progress in the container log until it is ready.
 # - Optionally writes kubeconfigs for the host (OVERLOCK_KUBECONFIG_OUTPUT) and
 #   for other containers (OVERLOCK_KUBECONFIG_SHARED_OUTPUT).
@@ -17,6 +19,8 @@ OVERLOCK_BOOTSTRAP="${OVERLOCK_BOOTSTRAP:-true}"
 OVERLOCK_PROFILE="${OVERLOCK_PROFILE:-default}"
 OVERLOCK_ENVIRONMENT_NAME="${OVERLOCK_ENVIRONMENT_NAME:-default}"
 OVERLOCK_ENVIRONMENT_FILE="${OVERLOCK_ENVIRONMENT_FILE:-/etc/overlock/environment.yaml}"
+OVERLOCK_NODES_FILE="${OVERLOCK_NODES_FILE:-/etc/overlock/nodes.yaml}"
+OVERLOCK_SSH_KEY_FILE="${OVERLOCK_SSH_KEY_FILE:-/etc/overlock/ssh/key}"
 OVERLOCK_KUBECONFIG_OUTPUT="${OVERLOCK_KUBECONFIG_OUTPUT:-}"
 OVERLOCK_KUBECONFIG_SHARED_OUTPUT="${OVERLOCK_KUBECONFIG_SHARED_OUTPUT:-}"
 OVERLOCK_KUBECONFIG_SHARED_SERVER="${OVERLOCK_KUBECONFIG_SHARED_SERVER:-}"
@@ -70,7 +74,7 @@ bootstrap() {
 
     if [ "$OVERLOCK_BOOTSTRAP" != "true" ]; then
         log "bootstrap disabled (OVERLOCK_BOOTSTRAP=$OVERLOCK_BOOTSTRAP)"
-        rm -f "$manifests_dir/overlock-operator.yaml" "$manifests_dir/overlock-environment.yaml"
+        rm -f "$manifests_dir/overlock-operator.yaml" "$manifests_dir/overlock-environment.yaml" "$manifests_dir/overlock-nodes.yaml"
         return
     fi
 
@@ -109,6 +113,31 @@ bootstrap() {
     mv "$manifests_dir/overlock-operator.yaml.tmp" "$manifests_dir/overlock-operator.yaml"
     mv "$manifests_dir/overlock-environment.yaml.tmp" "$manifests_dir/overlock-environment.yaml"
     echo "$name" > "$state_dir/environment"
+
+    # Without the file, K3s stops managing the nodes but keeps them.
+    if [ -f "$OVERLOCK_NODES_FILE" ]; then
+        cp "$OVERLOCK_NODES_FILE" "$manifests_dir/overlock-nodes.yaml.tmp"
+        mv "$manifests_dir/overlock-nodes.yaml.tmp" "$manifests_dir/overlock-nodes.yaml"
+        log "remote nodes from $OVERLOCK_NODES_FILE"
+    else
+        rm -f "$manifests_dir/overlock-nodes.yaml"
+    fi
+}
+
+# store_ssh_key stores the SSH key of remote nodes in the Secret "overlock-ssh",
+# the default of RemoteNode resources. It is not written to the manifests
+# directory, which would keep a copy of the key on the data volume.
+store_ssh_key() {
+    export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+    until kubectl get namespace "$OVERLOCK_ENGINE_NAMESPACE" >/dev/null 2>&1; do
+        sleep 2
+    done
+    until kubectl create secret generic overlock-ssh -n "$OVERLOCK_ENGINE_NAMESPACE" \
+        --type=kubernetes.io/ssh-auth --from-file=ssh-privatekey="$OVERLOCK_SSH_KEY_FILE" \
+        --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >/dev/null; do
+        sleep 2
+    done
+    log "SSH key of remote nodes stored in the Secret $OVERLOCK_ENGINE_NAMESPACE/overlock-ssh"
 }
 
 # report logs environment progress until it is ready.
@@ -179,6 +208,9 @@ if [ "$command" = "server" ]; then
     bootstrap
     if [ -f "$state_dir/environment" ]; then
         report &
+        if [ -s "$OVERLOCK_SSH_KEY_FILE" ]; then
+            store_ssh_key &
+        fi
     fi
     if [ -n "$OVERLOCK_KUBECONFIG_OUTPUT$OVERLOCK_KUBECONFIG_SHARED_OUTPUT" ]; then
         export_kubeconfig &
