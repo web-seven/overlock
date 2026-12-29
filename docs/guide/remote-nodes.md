@@ -143,6 +143,8 @@ spec:
 
 `--scopes` sets the label `overlock.app/scope`, and `--taints key:value` a `NoSchedule` taint and a label. Environments of the `k3s-docker` engine select the scope `engine` by default, so their components can run on the local engine node and on remote nodes with that scope. The operator itself always runs on a local node.
 
+Packages loaded with the CLI can be used on remote nodes as well, see [Images on Remote Nodes](../environment/operator.md#images-on-remote-nodes). After loading a package again under the same tag, pods on a remote node may keep the old image; use a new tag instead.
+
 ---
 
 ## Sharing a Machine

@@ -96,10 +96,10 @@ With `imageStore.enabled`, the operator serves the images of the nodes'
 containerd to Crossplane as a registry, so packages are installed without a
 separate registry:
 
-- A DaemonSet runs the store on every node (from the operator image), behind
+- A DaemonSet runs the store on the local nodes (from the operator image), behind
   the `registry` Service in the Crossplane namespace, so it is reached as
-  `registry.overlock-system.svc.cluster.local`. Clients use the store of their own
-  node.
+  `registry.overlock-system.svc.cluster.local` from every node. Remote nodes
+  have no store, as images are loaded into the local nodes.
 - cert-manager issues its TLS certificate (`overlock-image-store`), and its CA
   is added to Crossplane's trusted CA bundle.
 - The store serves manifests, blobs and tag lists (pull only, read-only for
@@ -136,10 +136,36 @@ Crossplane cannot use it:
 - On K3s v1.36 it serves images without requiring a client certificate.
 
 The store answers the standard API itself, including tag listing and pulls of
-missing images. Spegel remains useful to distribute images between nodes,
-which goes through containerd's mirror support; images imported into
-containerd (rather than pulled) are only shared once their content carries the
-`containerd.io/distribution.source.<registry>=<repository>` labels.
+missing images.
+
+### Images on Remote Nodes
+
+Pods on remote nodes start from images of the store through Spegel, which
+shares images between the containerd of the nodes:
+
+- The Overlock K3s image enables it on the server (`embedded-registry`).
+- The K3s image writes `/etc/rancher/k3s/registries.yaml` on the server, unless
+  the file exists, and the operator configures remote nodes the same way. Only
+  images of the local registry are shared:
+
+  ```yaml
+  mirrors:
+    registry.overlock-system.svc.cluster.local:
+  ```
+
+  Add this mirror when mounting your own `registries.yaml`.
+
+Images of other registries are pulled from there directly. Packages of
+registries in `imageStore.cache` are the exception: their pods use the name in
+the store, but Spegel does not share their content, so they do not start on
+remote nodes. Do not use `cache` together with remote nodes.
+
+Pods on a remote node may keep an old image after a reload under the same tag.
+Load the package under a new tag instead.
+
+When only the remote node restarts, its Spegel does not reconnect to the local
+node, and new pulls of loaded images fail there with `not found`. Restart the
+K3s container of the local node to restore it.
 
 ## Remote Nodes
 

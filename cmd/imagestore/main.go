@@ -1,6 +1,6 @@
 // Command imagestore serves the images of a node's containerd through the
 // read-only OCI distribution API, with pull-through caching of upstream
-// registries. It runs on every node as part of an Overlock environment, so
+// registries. It runs on the local nodes as part of an Overlock environment, so
 // Crossplane installs packages without a separate registry.
 package main
 

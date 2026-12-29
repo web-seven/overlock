@@ -150,7 +150,7 @@ func TestRemoteNodeJoins(t *testing.T) {
 	}
 
 	a := agents.agents["worker"]
-	if a.Image != "rancher/k3s:v1.36.2-k3s1" || a.Server != "https://172.18.0.2:6443" || a.TunnelImage != "operator:test" {
+	if a.Image != "rancher/k3s:v1.36.2-k3s1" || a.Server != "https://172.18.0.2:6443" || a.TunnelImage != "operator:test" || a.LocalRegistry != "registry.overlock-system.svc.cluster.local" {
 		t.Errorf("agent = %+v", a)
 	}
 	// sha256("ca") identifies the CA in the token.

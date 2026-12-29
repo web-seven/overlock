@@ -2,6 +2,8 @@
 # Entrypoint of the Overlock K3s image.
 #
 # - Installs the Overlock K3s server defaults for "server".
+# - Lets nodes share images of the local registry (registries.yaml), unless the
+#   file is mounted.
 # - Links the bundled image tarballs into the K3s airgap images directory, so
 #   they are also available when the data directory is a mounted volume.
 # - For "server", bootstraps the Overlock operator and an Environment through
@@ -202,6 +204,11 @@ if [ "$command" = "server" ]; then
     cp /opt/overlock/server-config.yaml "$server_config"
 else
     rm -f "$server_config"
+fi
+
+registries=/etc/rancher/k3s/registries.yaml
+if [ "$command" = "server" ] && [ ! -e "$registries" ]; then
+    printf 'mirrors:\n  registry.%s.svc.cluster.local:\n' "$OVERLOCK_ENGINE_NAMESPACE" > "$registries"
 fi
 
 if [ "$command" = "server" ]; then

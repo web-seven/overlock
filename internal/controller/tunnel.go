@@ -226,6 +226,15 @@ func (r *RemoteNodeReconciler) reconcileTunnel(ctx context.Context, cn *clusterN
 	return own, r.applyTunnelDaemonSet(ctx, labels, specHash("", map[string]any{"config": string(config)}))
 }
 
+// localNodes keeps pods off remote nodes.
+func localNodes() *corev1.Affinity {
+	return &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{{
+			MatchExpressions: []corev1.NodeSelectorRequirement{{Key: v1alpha1.LabelRemoteNode, Operator: corev1.NodeSelectorOpDoesNotExist}},
+		}}},
+	}}
+}
+
 // applyTunnelDaemonSet runs the tunnel on all local nodes. The pods use the
 // network of the node, which for Docker based clusters is that of the node
 // container, so nothing changes on the host. A new configuration restarts
@@ -252,11 +261,7 @@ func (r *RemoteNodeReconciler) applyTunnelDaemonSet(ctx context.Context, labels 
 			DNSPolicy:         corev1.DNSDefault,
 			PriorityClassName: "system-node-critical",
 			Tolerations:       []corev1.Toleration{{Operator: corev1.TolerationOpExists}},
-			Affinity: &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
-				RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{{
-					MatchExpressions: []corev1.NodeSelectorRequirement{{Key: v1alpha1.LabelRemoteNode, Operator: corev1.NodeSelectorOpDoesNotExist}},
-				}}},
-			}},
+			Affinity:          localNodes(),
 			Containers: []corev1.Container{{
 				Name:    "tunnel",
 				Image:   r.TunnelImage,

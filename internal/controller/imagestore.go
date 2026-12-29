@@ -106,7 +106,7 @@ func (r *EnvironmentReconciler) imageStoreCA(ctx context.Context, env *v1alpha1.
 	return &v1alpha1.ConfigMapKey{Name: ImageStoreCA, Key: imageStoreCAKey}, nil
 }
 
-// reconcileImageStore runs the image store on every node behind the
+// reconcileImageStore runs the image store on the local nodes behind the
 // "registry" Service and reports whether it is ready.
 func (r *EnvironmentReconciler) reconcileImageStore(ctx context.Context, env *v1alpha1.Environment) v1alpha1.ComponentStatus {
 	st := v1alpha1.ComponentStatus{Name: componentImageStore}
@@ -140,7 +140,9 @@ func (r *EnvironmentReconciler) reconcileImageStore(ctx context.Context, env *v1
 		ds.Spec.Selector = &metav1.LabelSelector{MatchLabels: selector}
 		ds.Spec.Template.Labels = podLabels
 		ds.Spec.Template.Spec = corev1.PodSpec{
-			// Runs on every node, including tainted engine nodes.
+			// Runs on every local node, including tainted engine nodes. Only
+			// those have the images loaded by the CLI.
+			Affinity:    localNodes(),
 			Tolerations: []corev1.Toleration{{Operator: corev1.TolerationOpExists}},
 			Containers: []corev1.Container{{
 				Name:    "imagestore",
@@ -167,14 +169,14 @@ func (r *EnvironmentReconciler) reconcileImageStore(ctx context.Context, env *v1
 		return failed(st, fmt.Errorf("failed to apply image store: %w", err))
 	}
 
-	local := corev1.ServiceInternalTrafficPolicyLocal
+	cluster := corev1.ServiceInternalTrafficPolicyCluster
 	svc = &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: imageStoreService, Namespace: namespace.Namespace}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
 		svc.Labels = labels
 		svc.Spec.Selector = selector
-		// Clients read the store of their own node, which holds the
-		// images loaded into that node.
-		svc.Spec.InternalTrafficPolicy = &local
+		// Remote nodes have no store. Set explicitly to replace the "Local"
+		// of earlier versions.
+		svc.Spec.InternalTrafficPolicy = &cluster
 		svc.Spec.Ports = []corev1.ServicePort{{Name: "https", Port: 443, TargetPort: intstr.FromInt(imageStorePort)}}
 		return nil
 	}); err != nil {

@@ -17,6 +17,8 @@ func testAgent() Agent {
 		Labels: map[string]string{"overlock.app/scope": "engine", "node-role.kubernetes.io/engine": "", "x": "it's"},
 		Taints: []corev1.Taint{{Key: "dedicated", Value: "gpu", Effect: corev1.TaintEffectNoSchedule}},
 		Tunnel: tunnel.Config{PrivateKey: "k", Address: "10.213.0.2", ListenPort: 51821},
+
+		LocalRegistry: "registry.test.svc.cluster.local",
 	}
 }
 
@@ -29,6 +31,7 @@ func TestCreateScript(t *testing.T) {
 	for _, want := range []string{
 		"-p 51821:51821/udp", "--cpus 4", "'--node-ip' '10.213.0.2'", "'--flannel-iface' 'overlock'",
 		"'--node-label' 'overlock.app/scope=engine'", `'x=it'\''s'`, "'--node-taint' 'dedicated=gpu:NoSchedule'",
+		"'registry.test.svc.cluster.local' | docker run", "'--private-registry' '/overlock/registries.yaml'",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script lacks %s:\n%s", want, script)

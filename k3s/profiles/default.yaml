@@ -1,7 +1,6 @@
 # Default Overlock environment: Crossplane with cert-manager and Kyverno.
-# Packages are served from the nodes' containerd by the image store: loaded by
-# the CLI through the images volume, and cached on first use for the listed
-# registries.
+# Packages loaded by the CLI through the images volume are served from the
+# nodes' containerd by the image store.
 apiVersion: overlock.app/v1alpha1
 kind: Environment
 metadata:
@@ -9,6 +8,3 @@ metadata:
 spec:
   imageStore:
     enabled: true
-    cache:
-      - xpkg.crossplane.io/
-      - xpkg.upbound.io/
