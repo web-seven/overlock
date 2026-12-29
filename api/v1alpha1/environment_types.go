@@ -129,7 +129,7 @@ type RegistrySpec struct {
 
 // ImageStoreSpec configures the image store.
 type ImageStoreSpec struct {
-	// Enabled deploys the image store on every node and makes Crossplane
+	// Enabled deploys the image store on the local nodes and makes Crossplane
 	// trust it. Requires cert-manager.
 	Enabled bool `json:"enabled"`
 

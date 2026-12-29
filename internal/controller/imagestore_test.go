@@ -68,9 +68,15 @@ func TestImageStore(t *testing.T) {
 	if c.Image != r.ImageStoreImage || ds.Spec.Template.Spec.Volumes[0].HostPath.Path != defaultSocketPath {
 		t.Errorf("image store container = %s, socket %s", c.Image, ds.Spec.Template.Spec.Volumes[0].HostPath.Path)
 	}
+	if !reflect.DeepEqual(ds.Spec.Template.Spec.Affinity, localNodes()) {
+		t.Error("image store runs on remote nodes, which lack the loaded images")
+	}
 	svc := &corev1.Service{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace.Namespace, Name: imageStoreService}, svc); err != nil || !isOwnedBy(svc.Labels, "dev") {
 		t.Fatalf("service = %v, %v", svc.Labels, err)
+	}
+	if p := svc.Spec.InternalTrafficPolicy; p == nil || *p != corev1.ServiceInternalTrafficPolicyCluster {
+		t.Error("image store is not reachable from remote nodes")
 	}
 
 	if st := component(got, componentImageStore); st.State != v1alpha1.ComponentInstalled || st.Ready {

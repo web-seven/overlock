@@ -64,7 +64,7 @@ spec:
 | `tools.<tool>.version` | string | shipped with the operator | Tool Helm chart version |
 | `tools.<tool>.policy` | `Auto` \| `Adopt` \| `External` | `Auto` | How an existing installation of the tool is treated |
 | `imageStore.enabled` | bool | `true` for `k3s-docker` environments created by the CLI | Serve packages to Crossplane from the nodes' containerd instead of a registry. Requires cert-manager. See [Operator](operator.md#image-store) |
-| `imageStore.cache` | list of strings | `xpkg.crossplane.io/`, `xpkg.upbound.io/` for `k3s-docker` | Package image prefixes pulled through and cached in containerd |
+| `imageStore.cache` | list of strings | - | Package image prefixes, e.g. `xpkg.crossplane.io/`, pulled through and cached in containerd. Pods of cached packages do not start on [remote nodes](operator.md#images-on-remote-nodes) |
 | `imageStore.containerdSocket` | string | `/run/k3s/containerd/containerd.sock` | containerd socket on the nodes |
 | `registries[]` | list | — | Package image rules, each becoming a Crossplane `ImageConfig` reconciled before packages |
 | `registries[].name` | string | — | Rule name (DNS label) |

@@ -26,7 +26,7 @@ Overlock's `serve` command (available for [configurations](configurations.md), [
 
 Packages you load are served to Crossplane as `registry.overlock-system.svc.cluster.local`, in one of two ways:
 
-- **Image store** (`k3s-docker` environments, default): there is no separate registry. Packages are stored in the nodes' containerd, and the [image store](../environment/operator.md#image-store) serves them to Crossplane. `load` writes packages to the environment's images volume, where K3s imports them. Packages of `xpkg.crossplane.io` and `xpkg.upbound.io`, including dependencies, are cached in containerd on first use.
+- **Image store** (`k3s-docker` environments, default): there is no separate registry. Packages are stored in the nodes' containerd, and the [image store](../environment/operator.md#image-store) serves them to Crossplane. `load` writes packages to the environment's images volume, where K3s imports them. Packages of other registries are pulled from there directly, unless `imageStore.cache` lists them.
 - **Docker registry** (other engines, or `imageStore.enabled: false`): an OCI registry deployed into the environment. Create it with `overlock reg create --local`; `load` and `serve` create it automatically when it is missing.
 
 With the image store, `overlock reg create --local` deploys nothing and only manages `--rewrite` rules.

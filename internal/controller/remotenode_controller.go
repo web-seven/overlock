@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	"github.com/web-seven/overlock/api/v1alpha1"
+	"github.com/web-seven/overlock/internal/engine"
 	"github.com/web-seven/overlock/internal/namespace"
 	"github.com/web-seven/overlock/internal/remotenode"
 	"github.com/web-seven/overlock/internal/tunnel"
@@ -202,6 +203,8 @@ func (r *RemoteNodeReconciler) join(ctx context.Context, rn *v1alpha1.RemoteNode
 		Labels:      labels,
 		Taints:      rn.Spec.Taints,
 		Tunnel:      config,
+
+		LocalRegistry: engine.LocalRegistryDomain(),
 	}, func() error { return r.removeNodePassword(ctx, rn.Name) })
 	if hostKey != "" && rn.Spec.HostKey == "" {
 		rn.Status.HostKey = hostKey

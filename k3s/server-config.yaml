@@ -8,3 +8,6 @@ disable:
 # "docker compose down" and "up" with a new Compose network, until the node is
 # updated; Overlock environments do not use NetworkPolicies.
 disable-network-policy: true
+# Nodes share images of the registries in registries.yaml with each other
+# (Spegel), so images loaded on the server start on remote nodes.
+embedded-registry: true

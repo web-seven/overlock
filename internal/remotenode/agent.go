@@ -40,7 +40,7 @@ func (e *Error) Unwrap() error { return e.Err }
 
 // layoutVersion is part of the hash of the agent container; increase it when
 // the container must be created again after an operator upgrade.
-const layoutVersion = "1"
+const layoutVersion = "2"
 
 const hashLabel = "overlock.app/spec-hash"
 
@@ -73,6 +73,8 @@ type Agent struct {
 	Labels map[string]string
 	Taints []corev1.Taint
 	Tunnel tunnel.Config
+	// LocalRegistry is the registry whose images the nodes share.
+	LocalRegistry string
 }
 
 // Agents manages K3s agents on remote machines.
@@ -259,6 +261,7 @@ done
 docker rm -f -v ` + c + ` >/dev/null 2>&1 || true
 docker run --rm --user 0 -v ` + tunnelVolume + ` --entrypoint /overlock-tunnel ` + quote(a.TunnelImage) + ` install /overlock
 ` + writeConfig("docker run --rm -i -v "+tunnelVolume+" --entrypoint sh "+quote(a.Image), config) + `
+printf 'mirrors:\n  %s:\n' ` + quote(a.LocalRegistry) + ` | docker run --rm -i -v ` + tunnelVolume + ` --entrypoint sh ` + quote(a.Image) + ` -c 'cat > /overlock/registries.yaml'
 export K3S_URL=` + quote(a.Server) + ` K3S_TOKEN=` + quote(a.Token) + `
 ` + strings.Join(run, " \\\n  ") + ` >/dev/null || { docker rm -f -v ` + c + ` >/dev/null 2>&1; exit 1; }
 `, nil
@@ -267,7 +270,8 @@ export K3S_URL=` + quote(a.Server) + ` K3S_TOKEN=` + quote(a.Token) + `
 // agentArgs returns the arguments of the K3s agent. Labels reserved for the
 // API are set later by the operator, as the kubelet refuses them.
 func agentArgs(a Agent) []string {
-	args := []string{"--node-name", a.Node, "--node-ip", a.Tunnel.Address, "--flannel-iface", tunnel.Interface}
+	args := []string{"--node-name", a.Node, "--node-ip", a.Tunnel.Address, "--flannel-iface", tunnel.Interface,
+		"--private-registry", "/overlock/registries.yaml"}
 	keys := make([]string, 0, len(a.Labels))
 	for k := range a.Labels {
 		domain, _, _ := strings.Cut(k, "/")

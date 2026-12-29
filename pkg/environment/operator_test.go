@@ -27,8 +27,11 @@ func TestEnvironmentSpecEngineScheduling(t *testing.T) {
 }
 
 func TestEnvironmentSpecImageStoreDefault(t *testing.T) {
-	if spec := New("k3s-docker", "dev").environmentSpec(); !spec.ImageStoreEnabled() {
+	spec := New("k3s-docker", "dev").environmentSpec()
+	if !spec.ImageStoreEnabled() {
 		t.Error("k3s-docker environments must use the image store by default")
+	} else if len(spec.ImageStore.Cache) != 0 {
+		t.Error("cached upstream packages do not start on remote nodes")
 	}
 	if spec := New("kind", "dev").environmentSpec(); spec.ImageStoreEnabled() {
 		t.Error("kind environments must keep the Docker registry")
